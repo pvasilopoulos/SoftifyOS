@@ -13,11 +13,11 @@ import { Dialog } from './customer-dialogs';
 import { useMe } from './app-shell';
 import { useToast } from './providers';
 import { FILTER_GROUPS, FilterControl, useFilterChips, useFilterLabel, useLocalFilterState, useOptionsFor, type IndexKey } from './index-filters';
-import { decor, hexOf, RULE_COLORS, RULE_STYLES, RuleBadge, StyleSwatch, type RuleColor, type RuleStyle } from './index-colors';
+import { decor, fromState, hexOf, RULE_COLORS, RULE_STYLES, RuleBadge, StyleSwatch, toState, type RuleColor, type RuleFilters, type RuleStyle } from './index-colors';
 
 type SettingsRule = {
   id: string; index_key: IndexKey; scope: 'organization' | 'personal'; name: string; label: string | null;
-  color: RuleColor; style: RuleStyle; roles: string[]; filters: Record<string, string>; enabled: boolean; position: number;
+  color: RuleColor; style: RuleStyle; roles: string[]; filters: RuleFilters; enabled: boolean; position: number;
 };
 export type ColorRuleSettings = {
   organization: SettingsRule[]; mine: SettingsRule[]; hidden: string[]; my_role: string; can_edit_organization: boolean; max: number;
@@ -178,9 +178,9 @@ function RuleList({ index, rules, busy, canEdit, onReorder, actions, sub, dim, e
 }
 
 /** "Status: In negotiation · Annual value: 50000 – …" */
-function RuleSummary({ index, filters }: { index: IndexKey; filters: Record<string, string> }) {
+function RuleSummary({ index, filters }: { index: IndexKey; filters: RuleFilters }) {
   const keys = useMemo(() => [...new Set(Object.keys(filters).map((k) => k.replace(/_(min|max)$/, '')))], [filters]);
-  const state = useLocalFilterState(index, keys, filters);
+  const state = useLocalFilterState(index, keys, toState(filters));
   const chips = useFilterChips(state);
   return <div className="text-xs text-muted [overflow-wrap:anywhere]">{chips.map((c) => c.label).join(' · ')}</div>;
 }
@@ -198,7 +198,7 @@ function RuleDialog({ index, keys, scope, rule, roles, onClose, onSaved }: {
   const [style, setStyle] = useState<RuleStyle>(rule?.style ?? 'stripe');
   const [roleSel, setRoleSel] = useState<string[]>(rule?.roles ?? []);
   const [fields, setFields] = useState<string[]>(() => [...new Set(Object.keys(rule?.filters ?? {}).map((k) => k.replace(/_(min|max)$/, '')))]);
-  const state = useLocalFilterState(index, keys, rule?.filters ?? {});
+  const state = useLocalFilterState(index, keys, toState(rule?.filters ?? {}));
   const { defs, optionsOf } = useOptionsFor(state);
   const labelOf = useFilterLabel();
   const [error, setError] = useState<string | null>(null);
@@ -210,7 +210,7 @@ function RuleDialog({ index, keys, scope, rule, roles, onClose, onSaved }: {
   useEffect(() => { const id = setTimeout(() => setDebounced(JSON.parse(valuesKey)), 400); return () => clearTimeout(id); }, [valuesKey]);
   const preview = useQuery({
     queryKey: ['index-colors-preview', index, debounced], enabled: Object.keys(debounced).length > 0, staleTime: 30_000,
-    queryFn: () => api<{ count: number; capped: boolean }>('/settings/index-colors/preview', { method: 'POST', json: { index_key: index, filters: debounced } }),
+    queryFn: () => api<{ count: number; capped: boolean }>('/settings/index-colors/preview', { method: 'POST', json: { index_key: index, filters: fromState(debounced) } }),
   });
 
   const add = (k: string) => {
@@ -228,7 +228,7 @@ function RuleDialog({ index, keys, scope, rule, roles, onClose, onSaved }: {
     if (!state.count) { setError(t('noConditions')); return; }
     setSaving(true);
     try {
-      const json = { name: name.trim(), label: style === 'badge' ? text.trim() || null : null, color, style, roles: scope === 'organization' ? roleSel : [], filters: state.values, enabled: rule?.enabled ?? true };
+      const json = { name: name.trim(), label: style === 'badge' ? text.trim() || null : null, color, style, roles: scope === 'organization' ? roleSel : [], filters: fromState(state.values), enabled: rule?.enabled ?? true };
       if (rule) await api(`/settings/index-colors/${rule.id}`, { method: 'PUT', json });
       else await api('/settings/index-colors', { method: 'POST', json: { ...json, index_key: index, scope } });
       onSaved();
@@ -254,7 +254,7 @@ function RuleDialog({ index, keys, scope, rule, roles, onClose, onSaved }: {
                 <div className="min-w-0 flex-1">
                   {defs[k]?.t === 'bool'
                     ? <div className="text-sm"><span className="font-medium">{labelOf(k)}</span> <span className="text-muted">· {t('yes')}</span></div>
-                    : defs[k] ? <FilterControl k={k} kind={defs[k]} state={state} options={optionsOf(k)} /> : <span className="text-sm text-muted">{k}</span>}
+                    : defs[k] ? <FilterControl k={k} kind={defs[k]} state={state} options={optionsOf(k)} multi /> : <span className="text-sm text-muted">{k}</span>}
                 </div>
                 <button type="button" onClick={() => drop(k)} aria-label={t('removeCondition')} title={t('removeCondition')} className={iconBtn}><X size={16} /></button>
               </div>

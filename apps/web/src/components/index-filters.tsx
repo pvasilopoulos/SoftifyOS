@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from 'react';
 import clsx from 'clsx';
 import { useQuery } from '@tanstack/react-query';
 import { useLocale, useTranslations } from 'next-intl';
-import { ListFilter } from 'lucide-react';
+import { Check, ListFilter, Search, X } from 'lucide-react';
 import { api } from '@/lib/api';
 import { tabStore } from '@/lib/tab-store';
 import { useMe } from './app-shell';
@@ -85,6 +85,16 @@ export function useDefs() {
 }
 
 /** Filter state for one index page; `query` is ready to append to the list request. */
+/** Several values of one filter ("any of") are kept as one string, one value per line. */
+export const MULTI_SEP = '\n';
+export const splitMulti = (v: string | undefined) => (v ?? '').split(MULTI_SEP).filter(Boolean);
+/** Query string of filter values; a list becomes a repeated parameter (f_x=a&f_x=b). */
+export const filterQuery = (values: Record<string, string>) => Object.entries(values)
+  .flatMap(([k, v]) => splitMulti(v).map((x) => `f_${encodeURIComponent(k)}=${encodeURIComponent(x)}`)).join('&');
+/** Filters that can take several values (lists); dates, ranges, yes/no and free text take one. */
+const SINGLE_ONLY = new Set(['c_created', 'c_updated', 'c_no_contact', 'c_risk']);
+export const canMulti = (k: string, kind: Kind | undefined) => !!kind && !SINGLE_ONLY.has(k) && ['enum', 'name', 'id', 'city', 'manager'].includes(kind.t);
+
 export function useIndexFilters(index: IndexKey) {
   const { data: me } = useMe();
   const visible = (me?.tenant as { index_filters?: Record<IndexKey, string[]> } | undefined)?.index_filters?.[index] ?? DEFAULT_FILTERS[index];
@@ -94,7 +104,7 @@ export function useIndexFilters(index: IndexKey) {
   const save = (v: Record<string, string>) => { setValues(v); try { tabStore.setItem(storageKey, JSON.stringify(v)); } catch {} };
   // Every set value applies (a saved view may use filters that are hidden in this user's menu: they show as chips)
   const active = Object.fromEntries(Object.entries(values).filter(([, v]) => v !== '' && v != null));
-  const query = Object.entries(active).map(([k, v]) => `f_${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join('&');
+  const query = filterQuery(active);
   return {
     index, visible, values: active,
     set: (k: string, v: string) => save({ ...values, [k]: v }),
@@ -117,7 +127,7 @@ export function useLocalFilterState(index: IndexKey, visible: string[], initial:
     remove: (keys: string[]) => setValues((x) => Object.fromEntries(Object.entries(x).filter(([k]) => !keys.includes(k)))),
     reset: () => setValues({}),
     replace: (v: Record<string, string>) => setValues({ ...v }),
-    query: Object.entries(active).map(([k, v]) => `f_${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join('&'),
+    query: filterQuery(active),
     count: new Set(Object.keys(active).map((k) => k.replace(/_(min|max)$/, ''))).size,
   };
 }
@@ -145,8 +155,8 @@ export function useOptionsFor(state: IndexFilterState) {
     if (!d) return [];
     switch (d.t) {
       case 'enum': return d.values.map((v) => ({ value: v, label: d.label(v) }));
-      case 'name': return (o.lookups[d.list] ?? []).filter((v) => v.active || state.values[key] === v.name).map((v) => ({ value: v.name, label: v.name }));
-      case 'id': return (o.lookups[d.list] ?? []).filter((v) => v.active || state.values[key] === v.id).map((v) => ({ value: v.id, label: v.name }));
+      case 'name': return (o.lookups[d.list] ?? []).filter((v) => v.active || splitMulti(state.values[key]).includes(v.name)).map((v) => ({ value: v.name, label: v.name }));
+      case 'id': return (o.lookups[d.list] ?? []).filter((v) => v.active || splitMulti(state.values[key]).includes(v.id)).map((v) => ({ value: v.id, label: v.name }));
       case 'city': return d.source === 'customers'
         ? o.custCities.map((c) => ({ value: c.city, label: c.city, hint: c.customers.toLocaleString(locale) }))
         : o.storeCities.map((c) => ({ value: c.city, label: c.city, hint: c.stores.toLocaleString(locale) }));
@@ -215,7 +225,7 @@ export function IndexFilterMenu({ state }: { state: IndexFilterState }) {
   );
 }
 
-export function FilterControl({ k, kind, state, options }: { k: string; kind: Kind; state: IndexFilterState; options: { value: string; label: string; hint?: string }[] }) {
+export function FilterControl({ k, kind, state, options, multi }: { k: string; kind: Kind; state: IndexFilterState; options: { value: string; label: string; hint?: string }[]; multi?: boolean }) {
   const t = useTranslations('customers');
   const tf = useTranslations('filters');
   const name = useFilterLabel()(k);
@@ -241,6 +251,16 @@ export function FilterControl({ k, kind, state, options }: { k: string; kind: Ki
     );
   }
   const value = state.values[k] ?? '';
+  // Several values ("any of"): the colour-rule editor, or a list a rule put on the page
+  if (canMulti(k, kind) && (multi || splitMulti(value).length > 1)) {
+    const sel = splitMulti(value);
+    return (
+      <div>
+        {label}
+        <MultiSelect options={options} value={sel} onChange={(v) => state.set(k, v.join(MULTI_SEP))} placeholder={tf('searchIn', { name })} ariaLabel={name} />
+      </div>
+    );
+  }
   if (kind.t === 'enum' && options.length <= 5) {
     return (
       <div>
@@ -263,6 +283,60 @@ export function FilterControl({ k, kind, state, options }: { k: string; kind: Ki
   );
 }
 
+/** Pick any number of values: pills for short lists, a searchable checklist otherwise. */
+function MultiSelect({ options, value, onChange, placeholder, ariaLabel }: {
+  options: { value: string; label: string; hint?: string }[]; value: string[]; onChange: (v: string[]) => void; placeholder: string; ariaLabel: string;
+}) {
+  const tf = useTranslations('filters');
+  const [q, setQ] = useState('');
+  const flip = (v: string) => onChange(value.includes(v) ? value.filter((x) => x !== v) : [...value, v]);
+  // values no longer in the list (inactive) stay visible so they can be removed
+  const all = [...options, ...value.filter((v) => !options.some((o) => o.value === v)).map((v) => ({ value: v, label: v, hint: undefined as string | undefined }))];
+  if (all.length <= 6) {
+    return (
+      <div className="flex flex-wrap gap-1.5" role="group" aria-label={ariaLabel}>
+        {all.map((o) => (
+          <button key={o.value} type="button" aria-pressed={value.includes(o.value)} onClick={() => flip(o.value)}
+            className={clsx('flex items-center gap-1 rounded-full border px-3 py-1.5 text-sm', value.includes(o.value) ? 'border-primary bg-primary-soft font-medium text-primary' : 'border-border')}>
+            {value.includes(o.value) && <Check size={14} />}{o.label}
+          </button>
+        ))}
+      </div>
+    );
+  }
+  const shown = all.filter((o) => !q || o.label.toLocaleLowerCase().includes(q.toLocaleLowerCase()));
+  return (
+    <div className="overflow-hidden rounded-xl border border-border bg-surface-2">
+      {value.length > 0 && (
+        <div className="flex flex-wrap gap-1 border-b border-border p-2">
+          {value.map((v) => (
+            <button key={v} type="button" onClick={() => flip(v)} title={tf('removeValue')}
+              className="flex max-w-full items-center gap-1 rounded-full bg-primary-soft px-2.5 py-1 text-xs font-medium text-primary">
+              <span className="truncate">{all.find((o) => o.value === v)?.label ?? v}</span><X size={12} className="shrink-0" />
+            </button>
+          ))}
+        </div>
+      )}
+      <label className="flex items-center gap-2 border-b border-border px-3">
+        <Search size={15} className="shrink-0 text-muted" />
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={placeholder} aria-label={placeholder} className="w-full min-w-0 bg-transparent py-2 text-sm outline-none" />
+      </label>
+      <ul className="max-h-52 overflow-auto py-1" role="listbox" aria-multiselectable="true" aria-label={ariaLabel}>
+        {shown.map((o) => (
+          <li key={o.value}>
+            <label className="flex cursor-pointer items-center gap-2.5 px-3 py-1.5 text-sm hover:bg-surface">
+              <input type="checkbox" className="h-4 w-4 shrink-0 accent-[var(--primary)]" checked={value.includes(o.value)} onChange={() => flip(o.value)} />
+              <span className="min-w-0 flex-1 truncate">{o.label}</span>
+              {o.hint && <span className="text-xs text-muted tabular">{o.hint}</span>}
+            </label>
+          </li>
+        ))}
+        {!shown.length && <li className="px-3 py-2 text-sm text-muted">{tf('noMatches')}</li>}
+      </ul>
+    </div>
+  );
+}
+
 /** Free-text filter (custom text fields), applied after a short pause. */
 function TextFilter({ value, onChange, placeholder }: { value: string; onChange: (v: string) => void; placeholder: string }) {
   const [v, setV] = useState(value);
@@ -275,6 +349,7 @@ function TextFilter({ value, onChange, placeholder }: { value: string; onChange:
 /** Removable chips for the active filters. */
 export function useFilterChips(state: IndexFilterState) {
   const tf0 = useFilterLabel();
+  const tfm = useTranslations('filters');
   const tf = (k: string) => tf0(k);
   const { defs, optionsOf } = useOptionsFor(state);
   const keys = [...new Set(Object.keys(state.values).map((k) => k.replace(/_(min|max)$/, '')))].filter((k) => defs[k]);
@@ -283,7 +358,7 @@ export function useFilterChips(state: IndexFilterState) {
     let text: string;
     if (d.t === 'bool') text = tf(k);
     else if (d.t === 'range') text = `${tf(k)}: ${state.values[`${k}_min`] ?? '…'} – ${state.values[`${k}_max`] ?? '…'}`;
-    else text = `${tf(k)}: ${optionsOf(k).find((o) => o.value === state.values[k])?.label ?? state.values[k]}`;
+    else text = `${tf(k)}: ${splitMulti(state.values[k]).map((v) => optionsOf(k).find((o) => o.value === v)?.label ?? v).join(` ${tfm('or')} `)}`;
     return { key: k, label: text, onRemove: () => state.remove([k, `${k}_min`, `${k}_max`]) };
   });
 }

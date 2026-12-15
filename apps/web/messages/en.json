@@ -1346,7 +1346,10 @@
     "risk_high": "High",
     "risk_medium": "Medium",
     "risk_any": "High or medium",
-    "noContactDays": "{n}+ days"
+    "noContactDays": "{n}+ days",
+    "or": "or",
+    "removeValue": "Remove",
+    "noMatches": "Nothing found"
   },
   "views": {
     "views": "Views",
@@ -3308,7 +3311,7 @@
     "newMineTitle": "New rule of mine",
     "editTitle": "Edit rule",
     "conditions": "Conditions",
-    "conditionsHint": "The rule applies when every field matches.",
+    "conditionsHint": "The rule applies when every field matches. List fields take several values: any one of them is enough.",
     "addCondition": "Add a field…",
     "removeCondition": "Remove field",
     "yes": "Yes",

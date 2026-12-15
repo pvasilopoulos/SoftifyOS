@@ -322,6 +322,16 @@ describe('Colour rules (Settings → Indexes)', () => {
     const row = tree.items.find((x: { id: string }) => x.id === E.customerId);
     assert.deepEqual(row.color_rules, [tr]);
     assert.deepEqual(row.branches.find((b: { id: string }) => b.id === branch.id).color_rules, [tr]);
+    // "Any of" lists: in rules and as a repeated filter parameter
+    const st2 = await me.ok('GET', `/customers/${E.customerId}`);
+    const status = (st2.customer ?? st2).status as string;
+    const other = status === 'active' ? 'inactive' : 'active';
+    const anyOf = (await me.ok('POST', '/settings/index-colors', rule({ name: 'Λίστα', filters: { c_status: [other, status] } }))).id;
+    assert.ok((await rowRules(me, '/customers?limit=100', E.customerId))!.includes(anyOf));
+    const none = (await me.ok('POST', '/settings/index-colors', rule({ name: 'Καμία', filters: { c_status: [other, 'prospect'].filter((x) => x !== status) } }))).id;
+    assert.ok(!(await rowRules(me, '/customers?limit=100', E.customerId))!.includes(none));
+    assert.deepEqual((await me.ok('GET', `/customers?limit=100&f_c_status=${other}&f_c_status=${status}`)).items.map((x: { id: string }) => x.id), [E.customerId]);
+    assert.equal((await me.call('POST', '/settings/index-colors', rule({ filters: { c_status: [] } }))).status, 400, 'empty list');
     // The new filters work as plain filters too
     const f = await me.ok('GET', '/customers?limit=100&f_c_risk=any&f_c_no_contact=30');
     assert.deepEqual(f.items.map((x: { id: string }) => x.id), [E.customerId]);

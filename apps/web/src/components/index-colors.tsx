@@ -7,7 +7,7 @@ import clsx from 'clsx';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslations } from 'next-intl';
 import { api } from '@/lib/api';
-import type { IndexFilterState, IndexKey } from './index-filters';
+import { MULTI_SEP, type IndexFilterState, type IndexKey } from './index-filters';
 
 export const RULE_COLORS = ['red', 'orange', 'yellow', 'green', 'teal', 'blue', 'purple', 'gray'] as const;
 export type RuleColor = (typeof RULE_COLORS)[number];
@@ -22,8 +22,16 @@ export const hexOf = (c: string) => COLOR_HEX[c as RuleColor] ?? COLOR_HEX.gray;
 
 export type ColorRule = {
   id: string; index_key: IndexKey; scope: 'organization' | 'personal'; name: string; label: string | null;
-  color: RuleColor; style: RuleStyle; filters: Record<string, string>;
+  color: RuleColor; style: RuleStyle; filters: RuleFilters;
 };
+/** A rule condition is one value, or a list ("any of") for list fields. */
+export type RuleFilters = Record<string, string | string[]>;
+/** Rule conditions ⇄ filter state (a list is kept one value per line there). */
+export const toState = (f: RuleFilters) => Object.fromEntries(Object.entries(f).map(([k, v]) => [k, Array.isArray(v) ? v.join(MULTI_SEP) : v]));
+export const fromState = (v: Record<string, string>): RuleFilters => Object.fromEntries(Object.entries(v).map(([k, x]) => {
+  const l = x.split(MULTI_SEP).filter(Boolean);
+  return [k, l.length > 1 ? l : x];
+}));
 
 /** The rules that apply to me (all three indexes, one request). */
 export function useIndexColors() {
@@ -72,14 +80,14 @@ export function ColorLegend({ index, filters }: { index: IndexKey; filters: Inde
   const t = useTranslations('colorRules');
   const rules = useIndexColors().data?.rules[index] ?? [];
   if (!rules.length) return null;
-  const applied = (r: ColorRule) => Object.entries(r.filters).every(([k, v]) => filters.values[k] === v);
+  const applied = (r: ColorRule) => Object.entries(toState(r.filters)).every(([k, v]) => filters.values[k] === v);
   return (
     <div className="-mx-1 mb-3 flex gap-1.5 overflow-x-auto px-1 pb-0.5 [scrollbar-width:none]" role="list" aria-label={t('legend')}>
       {rules.map((r) => {
         const on = applied(r);
         return (
           <button key={r.id} role="listitem" type="button" title={on ? t('legendRemove') : t('legendApply')}
-            onClick={() => (on ? filters.remove(Object.keys(r.filters)) : filters.replace({ ...filters.values, ...r.filters }))}
+            onClick={() => (on ? filters.remove(Object.keys(r.filters)) : filters.replace({ ...filters.values, ...toState(r.filters) }))}
             className={clsx('flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition',
               on ? 'border-primary bg-primary-soft text-primary' : 'border-border bg-surface text-text hover:border-primary/50')}>
             <StyleSwatch color={r.color} style={r.style} />

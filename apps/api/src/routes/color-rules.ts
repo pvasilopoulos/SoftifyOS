@@ -9,7 +9,9 @@ import { effectiveRules, MAX_RULES, RULE_COLORS, RULE_FILTER_KEY, RULE_STYLES } 
 import { audit } from './settings.js';
 
 const roleKey = z.string().regex(/^[a-z][a-z0-9_]{1,39}$/);
-const filters = z.record(z.string().regex(RULE_FILTER_KEY), z.string().trim().min(1).max(200))
+const value = z.string().trim().min(1).max(200);
+// one value, or a list ("any of") for list fields
+const filters = z.record(z.string().regex(RULE_FILTER_KEY), z.union([value, z.array(value).min(1).max(50)]))
   .refine((f) => Object.keys(f).length >= 1 && Object.keys(f).length <= 12, { message: 'conditions' });
 const body = z.object({
   index_key: z.enum(INDEXES),

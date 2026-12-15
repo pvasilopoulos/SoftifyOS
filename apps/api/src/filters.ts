@@ -78,7 +78,7 @@ export function effectiveFilters(index: IndexKey, indexDefaults: Record<string, 
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-type FilterValue = string | boolean | { min?: number; max?: number };
+type FilterValue = string | string[] | boolean | { min?: number; max?: number };   // string[] = any of these values
 /** Built-in filters, plus custom fields (Module Forms) as cf_<c|b|s>_<key>. */
 export type FilterValues = Partial<Record<FilterKey, FilterValue>> & { [custom: `cf_${string}`]: FilterValue };
 const CUSTOM_KEY = /^cf_([cbs])_([a-z][a-z0-9_]{1,39})$/;
@@ -87,6 +87,12 @@ const CUSTOM_KEY = /^cf_([cbs])_([a-z][a-z0-9_]{1,39})$/;
 export function parseFilters(query: Record<string, unknown>, index: IndexKey): FilterValues {
   const out: FilterValues = {};
   const str = (k: string) => (typeof query[k] === 'string' ? (query[k] as string).trim().slice(0, 200) : '');
+  /** Repeated parameter (f_x=a&f_x=b) or one value: the distinct non-empty values, at most 50. */
+  const list = (k: string) => [...new Set((Array.isArray(query[k]) ? query[k] as unknown[] : [query[k]])
+    .filter((x): x is string => typeof x === 'string').flatMap((x) => x.split('\n')).map((x) => x.trim().slice(0, 200)).filter(Boolean))].slice(0, 50);
+  /** several values: a repeated parameter, or one value with a line break between them (saved views, legend) */
+  const many = (k: string) => Array.isArray(query[k]) || (typeof query[k] === 'string' && (query[k] as string).includes('\n'));
+  const MULTI = new Set(['enum', 'text', 'uuid', 'manager', 'city']);
   for (const key of INDEX_FILTERS[index]) {
     const def = FILTERS[key] as Def;
     if (def.type === 'range') {
@@ -95,6 +101,11 @@ export function parseFilters(query: Record<string, unknown>, index: IndexKey): F
       if (str(`f_${key}_min`) && Number.isFinite(min)) r.min = min;
       if (str(`f_${key}_max`) && Number.isFinite(max)) r.max = max;
       if (r.min !== undefined || r.max !== undefined) out[key] = r;
+      continue;
+    }
+    if (MULTI.has(def.type) && many(`f_${key}`)) {
+      const ok = list(`f_${key}`).filter((x) => (def.type === 'enum' ? def.values.includes(x) : def.type === 'uuid' ? UUID.test(x) : def.type === 'manager' ? x === 'me' || UUID.test(x) : true));
+      if (ok.length) out[key] = ok.length === 1 ? ok[0] : ok;
       continue;
     }
     const v = str(`f_${key}`);
@@ -117,7 +128,8 @@ export function parseFilters(query: Record<string, unknown>, index: IndexKey): F
       const r = (typeof out[k] === 'object' ? out[k] : {}) as { min?: number; max?: number };
       r[m[2] === '_min' ? 'min' : 'max'] = n;
       out[k] = r;
-    } else if (str(raw)) out[k] = str(raw);
+    } else if (many(raw)) { const l = list(raw); if (l.length) out[k] = l.length === 1 ? l[0] : l; }
+    else if (str(raw)) out[k] = str(raw);
   }
   return out;
 }
@@ -141,7 +153,9 @@ export function filterExpr(tx: Tx, f: FilterValues, s: Session, target: 'custome
     const cm = CUSTOM_KEY.exec(key);
     if (cm) {
       const e = cm[1] as Entity, a = tx(al[e]), ck = cm[2];
-      if (typeof value === 'object') {
+      if (Array.isArray(value)) {
+        parts[e].push(tx`(${a}.custom -> ${ck} ?| ${value}::text[] OR ${a}.custom ->> ${ck} = ANY (${value}::text[]))`);
+      } else if (typeof value === 'object') {
         const r = value as { min?: number; max?: number };
         const num = tx`(CASE WHEN jsonb_typeof(${a}.custom -> ${ck}) = 'number' THEN (${a}.custom ->> ${ck})::numeric END)`;
         if (r.min !== undefined) parts[e].push(tx`${num} >= ${r.min}`);
@@ -159,9 +173,13 @@ export function filterExpr(tx: Tx, f: FilterValues, s: Session, target: 'custome
     if (key === 'c_mine') { parts.c.push(tx`${a}.account_manager_id = ${s.userId}`); continue; }
     switch (def.type) {
       case 'enum': case 'text': case 'uuid':
-        parts[def.entity].push(tx`${a}.${tx(def.col)} = ${value as string}`); break;
+        parts[def.entity].push(Array.isArray(value)
+          ? tx`${a}.${tx(def.col)} = ANY (${value}${tx.unsafe(def.type === 'uuid' ? '::uuid[]' : '::text[]')})`
+          : tx`${a}.${tx(def.col)} = ${value as string}`); break;
       case 'manager':
-        parts.c.push(tx`${a}.account_manager_id = ${value === 'me' ? s.userId : (value as string)}`); break;
+        parts.c.push(Array.isArray(value)
+          ? tx`${a}.account_manager_id = ANY (${value.map((x) => (x === 'me' ? s.userId : x))}::uuid[])`
+          : tx`${a}.account_manager_id = ${value === 'me' ? s.userId : (value as string)}`); break;
       case 'risk':
         parts.c.push(value === 'any'
           ? tx`EXISTS (SELECT 1 FROM customer_risk fr WHERE fr.tenant_id = ${a}.tenant_id AND fr.customer_id = ${a}.id AND fr.level IN ('high', 'medium'))`
@@ -174,7 +192,9 @@ export function filterExpr(tx: Tx, f: FilterValues, s: Session, target: 'custome
       case 'days':
         parts[def.entity].push(tx`${a}.${tx(def.col)} >= now() - (${Number(value)} * interval '1 day')`); break;
       case 'city':
-        parts.b.push(tx`${a}.city_key = ${searchKey(value as string)}`); break;
+        parts.b.push(Array.isArray(value)
+          ? tx`${a}.city_key = ANY (${value.map((x) => searchKey(x))}::text[])`
+          : tx`${a}.city_key = ${searchKey(value as string)}`); break;
       case 'range': {
         const r = value as { min?: number; max?: number };
         if (r.min !== undefined) parts[def.entity].push(tx`${a}.${tx(def.col)} >= ${r.min}`);
@@ -199,4 +219,4 @@ export function filterExpr(tx: Tx, f: FilterValues, s: Session, target: 'custome
 
 /** Saved-view filters ({ c_status: 'active', s_area_min: '100' }) → the query-string shape parseFilters reads. */
 export const asQuery = (filters: Record<string, unknown>) =>
-  Object.fromEntries(Object.entries(filters ?? {}).map(([k, v]) => [`f_${k}`, String(v)]));
+  Object.fromEntries(Object.entries(filters ?? {}).map(([k, v]) => [`f_${k}`, Array.isArray(v) ? v.map(String) : String(v)]));

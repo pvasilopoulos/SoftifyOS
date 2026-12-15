@@ -11,7 +11,7 @@ const VIEW_KINDS = ['list', 'tree', 'stores'] as const;
 const filterKey = new RegExp(`^(${FILTER_KEYS.join('|')})(_min|_max)?$`);
 const config = z.object({
   view: z.enum(VIEW_KINDS),
-  filters: z.record(z.string().regex(filterKey), z.string().max(200)).default({}),
+  filters: z.record(z.string().regex(filterKey), z.string().max(2000)).default({}),   // list values: one per line
   sort: z.string().regex(/^[a-z_]{2,20}$/).default('name'),
   q: z.string().trim().max(100).default(''),
   expand: z.enum(['none', 'all']).default('none'),

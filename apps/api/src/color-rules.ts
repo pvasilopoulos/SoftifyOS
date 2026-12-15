@@ -15,7 +15,7 @@ export const RULE_FILTER_KEY = new RegExp(`^(${FILTER_KEYS.filter((k) => k !== '
 
 export type Rule = {
   id: string; index_key: IndexKey; scope: 'organization' | 'personal'; name: string; label: string | null;
-  color: string; style: string; filters: Record<string, string>;
+  color: string; style: string; filters: Record<string, string | string[]>;
 };
 
 /** Rules that apply to this user on one index (or all): their own first, then the organisation's. */
