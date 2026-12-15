@@ -33,9 +33,11 @@ export default async function dataRoutes(app: FastifyInstance) {
     const T = req.session.tenantId;
     return withTenant(T, async (tx) => tx`
       SELECT e.id, e.type AS kind, e.subject AS title, e.location, e.due_at AS starts_at,
-             e.due_at + (greatest(e.duration_min, 15) * interval '1 minute') AS ends_at, e.status, e.all_day,
+             e.due_at + (greatest(e.duration_min, 15) * interval '1 minute') AS ends_at, e.status, e.all_day, e.priority,
+             e.customer_id, e.owner_id, u.full_name AS owner_name,
+             (e.owner_id = ${req.session.userId} OR e.created_by = ${req.session.userId} OR ${can(req.session, 'activities.all')}) AND ${can(req.session, 'customers.edit')} AS can_edit,
              c.name AS customer_name, t.name AS type_name, t.color AS type_color, t.icon AS type_icon
-      FROM crm_activities e LEFT JOIN customers c ON c.id = e.customer_id
+      FROM crm_activities e LEFT JOIN customers c ON c.id = e.customer_id LEFT JOIN users u ON u.id = e.owner_id
       LEFT JOIN crm_activity_types t ON t.tenant_id = e.tenant_id AND t.key = e.type
       WHERE e.tenant_id = ${T} AND e.status <> 'cancelled'
         ${q.all === '0' || !can(req.session, 'activities.all') ? tx`AND e.owner_id = ${req.session.userId}` : tx``}

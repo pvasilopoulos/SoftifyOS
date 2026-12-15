@@ -61,7 +61,7 @@ export default function AtRiskPage() {
         )} />
 
       <p className="-mt-2 text-sm text-muted">
-        {t('pageHint')}{first?.computed_at && ` ${t('computed', { when: new Date(first.computed_at).toLocaleString(locale, { dateStyle: 'short', timeStyle: 'short' }) })}`}
+        {t('pageHint')}{first?.computed_at && ` ${t('computed', { when: new Date(first.computed_at).toLocaleString(locale, { hourCycle: 'h23', dateStyle: 'short', timeStyle: 'short' }) })}`}
       </p>
 
       <div className="flex flex-wrap items-center gap-2">

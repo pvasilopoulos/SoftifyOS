@@ -12,11 +12,11 @@ export function compactMoney(v: string | number, locale: string) {
 }
 
 export function time(d: string | Date, locale: string) {
-  return new Intl.DateTimeFormat(tag(locale), { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Athens' }).format(new Date(d));
+  return new Intl.DateTimeFormat(tag(locale), { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'Europe/Athens' }).format(new Date(d));
 }
 
 export function date(d: string | Date, locale: string, opts: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'short', year: 'numeric' }) {
-  return new Intl.DateTimeFormat(tag(locale), { timeZone: 'Europe/Athens', ...opts }).format(new Date(d));
+  return new Intl.DateTimeFormat(tag(locale), { timeZone: 'Europe/Athens', ...(opts.hour || opts.timeStyle ? { hourCycle: 'h23' as const } : {}), ...opts }).format(new Date(d));
 }
 
 /** "Today, 14:32" / "Yesterday, 16:48" / "15 Jan, 10:20" */

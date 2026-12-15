@@ -57,7 +57,7 @@ function ErpBody({ data }: { data: ErpData }) {
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const patch = (p: Partial<Meta>) => { setM((x) => ({ ...x, ...p })); setDirty(true); };
-  const when = (iso?: string | null) => (iso ? new Date(iso).toLocaleString(locale, { dateStyle: 'short', timeStyle: 'short' }) : '—');
+  const when = (iso?: string | null) => (iso ? new Date(iso).toLocaleString(locale, { hourCycle: 'h23', dateStyle: 'short', timeStyle: 'short' }) : '—');
 
   const saveSettings = async (extra?: Partial<Meta>) => {
     setBusy('settings');
@@ -680,7 +680,7 @@ function LogCard({ log }: { log: LogRow[] }) {
               {l.level === 'error' ? <XCircle size={16} className="mt-0.5 shrink-0 text-danger" /> : l.level === 'warning' ? <AlertTriangle size={16} className="mt-0.5 shrink-0 text-warning" /> : <CheckCircle2 size={16} className="mt-0.5 shrink-0 text-success" />}
               <div className="min-w-0 flex-1">
                 <div className="[overflow-wrap:anywhere]">{l.message}</div>
-                <div className="text-xs text-muted">{new Date(l.at).toLocaleString(locale, { dateStyle: 'short', timeStyle: 'medium' })} · {l.action}</div>
+                <div className="text-xs text-muted">{new Date(l.at).toLocaleString(locale, { hourCycle: 'h23', dateStyle: 'short', timeStyle: 'medium' })} · {l.action}</div>
               </div>
             </li>
           ))}

@@ -2,25 +2,24 @@
 import { Suspense, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import clsx from 'clsx';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLocale, useTranslations } from 'next-intl';
-import { ChevronLeft, ChevronRight, MapPin, Plus, RefreshCw, Users } from 'lucide-react';
-import { api, type CalEvent } from '@/lib/api';
+import { ChevronLeft, ChevronRight, Keyboard, Plus, RefreshCw, SlidersHorizontal } from 'lucide-react';
+import { api } from '@/lib/api';
 import { date, time } from '@/lib/format';
-import { IconButton, PageHeader, Segmented } from '@/components/ui';
-import { ActivityEditor, TypeIcon } from '@/components/crm-editor';
+import { ActivityEditor } from '@/components/crm-editor';
 import { useCrmMeta } from '@/lib/crm';
-import { CalendarSyncDialog, ProviderLogo, type BusyBlock } from '@/components/calendar-sync';
+import { CalendarSyncDialog, type BusyBlock } from '@/components/calendar-sync';
 import { useToast } from '@/components/providers';
 import { useRouter } from '@/i18n/navigation';
+import {
+  addDays, Agenda, AGENDA_DAYS, CalendarFilters, dayKey, isoWeek, MiniMonth, monday, MonthGrid, rangeOf, sameDay, ShortcutsHint, startOfDay, TimeGrid,
+  type Ev, type View,
+} from '@/components/calendar-board';
 
-const kindStyle: Record<string, string> = {
-  meeting: 'border-primary bg-primary-soft', visit: 'border-success bg-success-soft', internal: 'border-muted bg-surface-2',
-  presentation: 'border-primary bg-primary-soft', followup: 'border-warning bg-warning-soft', task: 'border-info bg-info-soft',
-};
-
-const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
-const addDays = (d: Date, n: number) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+const VIEWS: View[] = ['day', 'week', 'month', 'agenda'];
+const stored = <T,>(k: string, d: T): T => { try { const v = localStorage.getItem(k); return v == null ? d : (JSON.parse(v) as T); } catch { return d; } };
+const store = (k: string, v: unknown) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private mode */ } };
 
 export default function CalendarPage() {
   return <Suspense><CalendarInner /></Suspense>;
@@ -28,24 +27,39 @@ export default function CalendarPage() {
 
 function CalendarInner() {
   const t = useTranslations('calendar');
-  const locale = useLocale();
-  const [view, setView] = useState<'day' | 'week' | 'month'>('day');
-  const [day, setDay] = useState(() => startOfDay(new Date()));
-
-  const range = useMemo(() => {
-    if (view === 'day') return [day, addDays(day, 1)];
-    if (view === 'week') { const s = addDays(day, -((day.getDay() + 6) % 7)); return [s, addDays(s, 7)]; }
-    const s = new Date(day.getFullYear(), day.getMonth(), 1);
-    return [s, new Date(day.getFullYear(), day.getMonth() + 1, 1)];
-  }, [view, day]);
-
-  const meta = useCrmMeta();
-  const [all, setAll] = useState(false);
   const ts = useTranslations('calSync');
+  const locale = useLocale();
   const toast = useToast();
   const router = useRouter();
   const sp = useSearchParams();
+  const qc = useQueryClient();
+  const meta = useCrmMeta();
+
+  const [view, setViewState] = useState<View>('week');
+  const [day, setDay] = useState(() => startOfDay(new Date()));
+  const [everyone, setEveryoneState] = useState(false);
+  const [hidden, setHiddenState] = useState<Set<string>>(new Set());
+  const [showBusy, setShowBusyState] = useState(true);
+  const [showDone, setShowDoneState] = useState(true);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [keysOpen, setKeysOpen] = useState(false);
   const [syncOpen, setSyncOpen] = useState(false);
+  const [editor, setEditor] = useState<{ id?: string; due?: string } | null>(null);
+
+  // Remember the view and the filters on this device (phone: day view the first time)
+  useEffect(() => {
+    setViewState(stored<View>('cal.view', window.matchMedia('(min-width: 768px)').matches ? 'week' : 'day'));
+    setEveryoneState(stored('cal.everyone', false));
+    setHiddenState(new Set(stored<string[]>('cal.hidden', [])));
+    setShowBusyState(stored('cal.busy', true));
+    setShowDoneState(stored('cal.done', true));
+  }, []);
+  const setView = (v: View) => { setViewState(v); store('cal.view', v); };
+  const setEveryone = (v: boolean) => { setEveryoneState(v); store('cal.everyone', v); };
+  const setHidden = (s: Set<string>) => { setHiddenState(s); store('cal.hidden', [...s]); };
+  const setShowBusy = (v: boolean) => { setShowBusyState(v); store('cal.busy', v); };
+  const setShowDone = (v: boolean) => { setShowDoneState(v); store('cal.done', v); };
+
   // Back from Google / Microsoft: show the result and the sync settings
   useEffect(() => {
     const r = sp.get('sync');
@@ -54,106 +68,156 @@ function CalendarInner() {
     setSyncOpen(true);
     router.replace('/calendar');
   }, [sp]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const canAll = !!meta.data?.can.all;
+  const all = canAll && everyone;
+  const [from, to] = useMemo(() => rangeOf(view, day), [view, day]);
+  const eventsKey = ['events', from.toISOString(), to.toISOString(), all];
+  const evQ = useQuery({
+    queryKey: eventsKey,
+    queryFn: () => api<Ev[]>(`/events?from=${from.toISOString()}&to=${to.toISOString()}&all=${all ? 1 : 0}`),
+    placeholderData: (prev) => prev,
+  });
   const busyQ = useQuery({
-    queryKey: ['calendar-busy', range[0].toISOString(), range[1].toISOString()], enabled: !all,
-    queryFn: () => api<BusyBlock[]>(`/calendar/busy?from=${range[0].toISOString()}&to=${range[1].toISOString()}`),
+    queryKey: ['calendar-busy', from.toISOString(), to.toISOString()], enabled: !all && showBusy,
+    queryFn: () => api<BusyBlock[]>(`/calendar/busy?from=${from.toISOString()}&to=${to.toISOString()}`),
+    placeholderData: (prev) => prev,
   });
-  const busyBlocks = all ? [] : busyQ.data ?? [];
-  const [editor, setEditor] = useState<{ id?: string; due?: string } | null>(null);
-  const { data = [] } = useQuery({
-    queryKey: ['events', range[0].toISOString(), range[1].toISOString(), all],
-    queryFn: () => api<(CalEvent & { status?: string; type_icon?: string | null; type_color?: string | null; type_name?: string | null })[]>(`/events?from=${range[0].toISOString()}&to=${range[1].toISOString()}&all=${all ? 1 : 0}`),
-  });
+  const events = (evQ.data ?? []).filter((e) => !hidden.has(e.kind) && (showDone || e.status !== 'done'));
+  const busy = !all && showBusy ? busyQ.data ?? [] : [];
+  const marks = useMemo(() => new Set((evQ.data ?? []).map((e) => dayKey(new Date(e.starts_at)))), [evQ.data]);
 
-  const step = (n: number) => setDay((d) => view === 'month' ? new Date(d.getFullYear(), d.getMonth() + n, 1) : addDays(d, n * (view === 'week' ? 7 : 1)));
+  const step = (n: number) => setDay((d) => view === 'month' ? new Date(d.getFullYear(), d.getMonth() + n, 1)
+    : addDays(d, n * (view === 'week' ? 7 : view === 'agenda' ? AGENDA_DAYS : 1)));
+  const goToday = () => setDay(startOfDay(new Date()));
+  const create = (at?: Date) => {
+    const d = at ? new Date(at) : new Date(day);
+    if (!at) { const n = new Date(); if (sameDay(d, n)) d.setHours(n.getHours() + 1, 0, 0, 0); else d.setHours(9, 0, 0, 0); }
+    setEditor({ due: d.toISOString() });
+  };
+  const openDay = (d: Date) => { setDay(startOfDay(d)); setView('day'); };
+
+  // Drag & drop: optimistic, then saved
+  const move = async (e: Ev, start: Date, dur: number) => {
+    const end = new Date(start.getTime() + dur * 60000);
+    qc.setQueryData<Ev[]>(eventsKey, (old) => old?.map((x) => (x.id === e.id ? { ...x, starts_at: start.toISOString(), ends_at: end.toISOString() } : x)));
+    try {
+      await api(`/crm/activities/${e.id}/time`, { method: 'PATCH', json: { due_at: start.toISOString(), duration_min: dur } });
+      toast({ title: t('moved', { title: e.title, when: `${date(start, locale, { weekday: 'short', day: 'numeric', month: 'short' })} ${time(start, locale)}–${time(end, locale)}` }) });
+    } catch {
+      toast({ title: t('moveFailed') });
+    }
+    qc.invalidateQueries({ queryKey: ['events'] });
+    qc.invalidateQueries({ queryKey: ['crm'] });
+  };
+
+  // Keyboard: T today, ←/→, D/W/M/A views, N new, ? help
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement;
+      if (e.ctrlKey || e.metaKey || e.altKey || editor || syncOpen || el.closest('input, textarea, select, [contenteditable="true"], [role="dialog"]')) return;
+      const k = e.key.toLowerCase();
+      if (k === 't') goToday();
+      else if (e.key === 'ArrowLeft') step(-1);
+      else if (e.key === 'ArrowRight') step(1);
+      else if (k === 'd') setView('day');
+      else if (k === 'w') setView('week');
+      else if (k === 'm') setView('month');
+      else if (k === 'a') setView('agenda');
+      else if (k === 'n') create();
+      else if (e.key === '?') setKeysOpen((v) => !v);
+      else return;
+      e.preventDefault();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }); // re-bound every render: uses the current view / day
+
   const heading = view === 'month' ? date(day, locale, { month: 'long', year: 'numeric' })
-    : view === 'week' ? `${date(range[0], locale, { day: 'numeric' })} – ${date(addDays(range[1], -1), locale, { day: 'numeric', month: 'short', year: 'numeric' })}`
-    : date(day, locale, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+    : view === 'week' ? `${date(from, locale, { day: 'numeric', ...(from.getMonth() !== addDays(to, -1).getMonth() ? { month: 'short' } : {}) })} – ${date(addDays(to, -1), locale, { day: 'numeric', month: 'short', year: 'numeric' })}`
+    : view === 'agenda' ? `${date(from, locale, { day: 'numeric', month: 'short' })} – ${date(addDays(to, -1), locale, { day: 'numeric', month: 'short', year: 'numeric' })}`
+    : date(day, locale, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  const isCurrent = view === 'month' ? day.getMonth() === new Date().getMonth() && day.getFullYear() === new Date().getFullYear()
+    : new Date() >= from && new Date() < to;
+  const days = view === 'day' ? [day] : Array.from({ length: 7 }, (_, i) => addDays(monday(day), i));
+  const total = events.length;
+  const filtersActive = hidden.size > 0 || !showDone || !showBusy;
 
-  // Month grid (Monday first)
-  const monthCells = useMemo(() => {
-    const first = new Date(day.getFullYear(), day.getMonth(), 1);
-    const start = addDays(first, -((first.getDay() + 6) % 7));
-    return Array.from({ length: 42 }, (_, i) => addDays(start, i));
-  }, [day]);
-  const hasEvent = (d: Date) => data.some((e) => startOfDay(new Date(e.starts_at)).getTime() === d.getTime());
-  const hasBusy = (d: Date) => busyBlocks.some((b) => startOfDay(new Date(b.starts_at)).getTime() === d.getTime());
-  const listed = view === 'month' ? data.filter((e) => startOfDay(new Date(e.starts_at)).getTime() === day.getTime()) : data;
-  const listedBusy = view === 'month' ? busyBlocks.filter((b) => startOfDay(new Date(b.starts_at)).getTime() === day.getTime()) : busyBlocks;
-  // One timeline: our activities and the external "busy" blocks, by start time
-  const timeline = [...listed.map((e) => ({ k: 'e' as const, at: e.starts_at, e })), ...listedBusy.map((b) => ({ k: 'b' as const, at: b.starts_at, b }))]
-    .sort((x, y) => new Date(x.at).getTime() - new Date(y.at).getTime());
+  const filters = (
+    <CalendarFilters types={meta.data?.types ?? []} hidden={hidden} setHidden={setHidden} showBusy={showBusy} setShowBusy={setShowBusy}
+      showDone={showDone} setShowDone={setShowDone} canAll={canAll} everyone={everyone} setEveryone={setEveryone} />
+  );
+  const btn = 'grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-border bg-surface text-muted transition hover:border-primary hover:text-text';
 
   return (
-    <div>
-      <PageHeader title={t('title')} actions={<><IconButton label={ts('title')} onClick={() => setSyncOpen(true)}><RefreshCw size={21} /></IconButton><IconButton label="add" className="text-primary" onClick={() => { const d = new Date(day); d.setHours(10, 0, 0, 0); setEditor({ due: d.toISOString() }); }}><Plus size={24} /></IconButton></>} />
-      {meta.data?.can.all && (
-        <label className="mb-3 flex items-center gap-2 text-sm text-muted">
-          <input type="checkbox" className="h-4 w-4 accent-[var(--primary)]" checked={all} onChange={(e) => setAll(e.target.checked)} /> {t('everyone')}
-        </label>
-      )}
-      <Segmented value={view} onChange={setView} options={[{ value: 'day', label: t('day') }, { value: 'week', label: t('week') }, { value: 'month', label: t('month') }]} />
+    <div className="lg:grid lg:grid-cols-[15.5rem_minmax(0,1fr)] lg:gap-5">
+      {/* Side panel (desktop) */}
+      <aside className="hidden space-y-5 lg:block">
+        <button type="button" onClick={() => create()} className="flex w-full items-center justify-center gap-2 rounded-2xl bg-primary px-4 py-2.5 font-semibold text-white shadow-sm hover:bg-primary-600">
+          <Plus size={18} /> {t('new')}
+        </button>
+        <div className="card p-3"><MiniMonth value={day} onPick={(d) => setDay(startOfDay(d))} marks={marks} /></div>
+        <div className="card p-3">{filters}</div>
+      </aside>
 
-      <div className="my-4 flex items-center justify-between">
-        <IconButton label="prev" onClick={() => step(-1)}><ChevronLeft size={22} /></IconButton>
-        <span className="font-semibold capitalize">{heading}</span>
-        <IconButton label="next" onClick={() => step(1)}><ChevronRight size={22} /></IconButton>
+      <div className="min-w-0">
+        {/* Toolbar */}
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          <h1 className="mr-1 text-xl font-bold lg:hidden">{t('title')}</h1>
+          <button type="button" onClick={goToday} disabled={isCurrent} title={`${t('today')} (T)`}
+            className="h-9 rounded-xl border border-border bg-surface px-3 text-sm font-medium hover:border-primary disabled:opacity-50">{t('today')}</button>
+          <div className="flex">
+            <button type="button" onClick={() => step(-1)} aria-label={t('prev')} title={`${t('prev')} (←)`} className={clsx(btn, 'rounded-r-none')}><ChevronLeft size={18} /></button>
+            <button type="button" onClick={() => step(1)} aria-label={t('next')} title={`${t('next')} (→)`} className={clsx(btn, '-ml-px rounded-l-none')}><ChevronRight size={18} /></button>
+          </div>
+          <div className="min-w-0 basis-full sm:basis-auto sm:flex-1">
+            <div className="truncate text-lg font-semibold capitalize leading-tight">{heading}</div>
+            <div className="text-xs text-muted">
+              {view === 'week' && <>{t('wk')} {isoWeek(from)} · </>}
+              {t('events', { count: total })}{evQ.isFetching && ' · …'}
+            </div>
+          </div>
+          <div className="flex rounded-xl border border-border bg-surface p-0.5" role="tablist">
+            {VIEWS.map((v) => (
+              <button key={v} type="button" role="tab" aria-selected={view === v} onClick={() => setView(v)} title={`${t(v)} (${v[0].toUpperCase()})`}
+                className={clsx('rounded-lg px-2.5 py-1 text-sm font-medium transition sm:px-3', view === v ? 'bg-primary text-white shadow-sm' : 'text-muted hover:text-text')}>{t(v)}</button>
+            ))}
+          </div>
+          <div className="relative flex gap-1.5">
+            <button type="button" onClick={() => setFiltersOpen((v) => !v)} aria-label={t('filters')} title={t('filters')} className={clsx(btn, 'relative lg:hidden', filtersOpen && 'border-primary text-primary')}>
+              <SlidersHorizontal size={17} />{filtersActive && <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-primary" />}
+            </button>
+            <button type="button" onClick={() => setSyncOpen(true)} aria-label={ts('title')} title={ts('title')} className={btn}><RefreshCw size={17} /></button>
+            <button type="button" onClick={() => setKeysOpen((v) => !v)} aria-label={t('shortcuts')} title={`${t('shortcuts')} (?)`} className={clsx(btn, 'hidden md:grid')}><Keyboard size={17} /></button>
+            <button type="button" onClick={() => create()} aria-label={t('new')} title={`${t('new')} (N)`} className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-primary text-white shadow-sm hover:bg-primary-600 lg:hidden"><Plus size={19} /></button>
+            {keysOpen && <ShortcutsHint onClose={() => setKeysOpen(false)} />}
+          </div>
+        </div>
+
+        {/* Filters + mini month (phone / tablet) */}
+        {filtersOpen && (
+          <div className="card mb-3 grid gap-4 p-3 sm:grid-cols-2 lg:hidden">
+            <MiniMonth value={day} onPick={(d) => { setDay(startOfDay(d)); }} marks={marks} />
+            {filters}
+          </div>
+        )}
+
+        {(view === 'day' || view === 'week') && (
+          <TimeGrid days={days} events={events} busy={busy} everyone={all}
+            onOpen={(id) => setEditor({ id })} onCreate={(at) => create(at)} onMove={move} />
+        )}
+        {view === 'month' && (<>
+          <MonthGrid anchor={day} selected={day} events={events} busy={busy} onSelect={(d) => setDay(startOfDay(d))}
+            onOpenDay={openDay} onOpen={(id) => setEditor({ id })} onCreate={(d) => { const x = new Date(d); x.setHours(9, 0, 0, 0); create(x); }} />
+          {/* phone: the selected day's list under the grid */}
+          <div className="mt-3 md:hidden">
+            <Agenda from={day} days={1} events={events} busy={busy} everyone={all} onOpen={(id) => setEditor({ id })} />
+          </div>
+        </>)}
+        {view === 'agenda' && <Agenda from={from} days={AGENDA_DAYS} events={events} busy={busy} everyone={all} onOpen={(id) => setEditor({ id })} />}
+        {(view === 'day' || view === 'week') && <p className="mt-2 hidden text-xs text-muted md:block">{t('gridHint')}</p>}
       </div>
 
-      {view === 'month' && (
-        <div className="card mb-4 grid grid-cols-7 gap-y-1 p-3 text-center text-sm">
-          {Array.from({ length: 7 }, (_, i) => date(addDays(new Date(2024, 0, 1), i), locale, { weekday: 'short' })).map((w) => (
-            <div key={w} className="pb-2 text-xs text-muted">{w}</div>
-          ))}
-          {monthCells.map((d) => {
-            const inMonth = d.getMonth() === day.getMonth();
-            const selected = d.getTime() === day.getTime();
-            return (
-              <button key={d.toISOString()} onClick={() => setDay(d)} className="flex flex-col items-center py-1">
-                <span className={clsx('grid h-9 w-9 place-items-center rounded-full', selected ? 'bg-primary font-semibold text-white' : inMonth ? '' : 'text-muted/50')}>{d.getDate()}</span>
-                <span className={clsx('mt-0.5 h-1.5 w-1.5 rounded-full', hasEvent(d) ? 'bg-primary' : hasBusy(d) ? 'bg-muted/50' : 'bg-transparent')} />
-              </button>
-            );
-          })}
-        </div>
-      )}
-
-      {timeline.length === 0 ? <p className="py-12 text-center text-muted">{t('empty')}</p> : (
-        <ul className="space-y-3">
-          {timeline.map((x) => x.k === 'b' ? (
-            <li key={`b-${x.b.id}`} className="flex gap-3">
-              <div className="w-14 shrink-0 pt-2 text-right text-sm text-muted">
-                <div className="tabular">{x.b.all_day ? '—' : time(x.b.starts_at, locale)}</div>
-                {view !== 'day' && <div className="text-xs">{date(x.b.starts_at, locale, { day: 'numeric', month: 'short' })}</div>}
-              </div>
-              <div className="flex flex-1 items-center gap-3 rounded-2xl border border-dashed border-border bg-[repeating-linear-gradient(135deg,transparent,transparent_6px,var(--surface-2)_6px,var(--surface-2)_12px)] p-3 text-sm text-muted">
-                <ProviderLogo p={x.b.provider} size={18} />
-                <div className="min-w-0 flex-1">
-                  <div className="truncate font-medium text-text">{x.b.title || ts('busy')}</div>
-                  <div className="text-xs">{ts('busy')}{x.b.all_day ? ` · ${ts('allDay')}` : ` · ${time(x.b.starts_at, locale)}–${time(x.b.ends_at, locale)}`}</div>
-                </div>
-              </div>
-            </li>
-          ) : (() => { const e = x.e; return (
-            <li key={e.id} className="flex gap-3">
-              <div className="w-14 shrink-0 pt-2 text-right text-sm">
-                <div className="tabular font-semibold">{time(e.starts_at, locale)}</div>
-                {view !== 'day' && <div className="text-xs text-muted">{date(e.starts_at, locale, { day: 'numeric', month: 'short' })}</div>}
-              </div>
-              <button type="button" onClick={() => setEditor({ id: e.id })} className={clsx('flex flex-1 gap-3 rounded-2xl border-l-4 p-3.5 text-left', kindStyle[e.kind] ?? kindStyle.meeting, e.status === 'done' && 'opacity-60')}>
-                <TypeIcon icon={e.type_icon} color={e.type_color} size={32} />
-                <div className="min-w-0 flex-1">
-                <div className={clsx('font-semibold', e.status === 'done' && 'line-through')}>{e.title}</div>
-                <div className="mt-0.5 flex items-center gap-1.5 text-sm text-muted">
-                  {e.kind === 'visit' || e.kind === 'followup' ? <MapPin size={14} /> : <Users size={14} />}
-                  {[e.type_name, e.location ?? e.customer_name].filter(Boolean).join(' · ')} · {time(e.starts_at, locale)}–{time(e.ends_at, locale)}
-                </div>
-                </div>
-              </button>
-            </li>
-          ); })())}
-        </ul>
-      )}
       {syncOpen && <CalendarSyncDialog onClose={() => setSyncOpen(false)} />}
       {editor && <ActivityEditor id={editor.id} preset={editor.id ? undefined : { due_at: editor.due, type: 'meeting' }} onClose={() => setEditor(null)} />}
     </div>

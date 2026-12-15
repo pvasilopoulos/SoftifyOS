@@ -3,6 +3,7 @@ import { RequestMore } from './ai-usage';
 // Shared AI UI: safe markdown (no HTML), action cards (confirm / cancel proposed changes), dictation (Web Speech API).
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import clsx from 'clsx';
+import { DateTime24 } from './datetime24';
 import { useQueryClient } from '@tanstack/react-query';
 import { useLocale, useTranslations } from 'next-intl';
 import { BarChart3, CalendarClock, Check, CheckSquare, ExternalLink, FileText, Loader2, Mic, MicOff, Pencil, X } from 'lucide-react';
@@ -99,7 +100,7 @@ export function ActionCard({ action, onChange }: { action: AiAction; onChange?: 
     setBusy(false);
   };
 
-  const when = (v: unknown) => (v ? new Date(String(v)).toLocaleString(locale, { dateStyle: 'medium', ...(String(v).length > 10 ? { timeStyle: 'short' } : {}) }) : null);
+  const when = (v: unknown) => (v ? new Date(String(v)).toLocaleString(locale, { hourCycle: 'h23', dateStyle: 'medium', ...(String(v).length > 10 ? { timeStyle: 'short' } : {}) }) : null);
   const details: string[] = [];
   if (a.kind === 'task' || a.kind === 'activity') { const w = when(p.due_at); if (w) details.push(w); }
   if (a.kind === 'activity') details.push(t(p.status === 'done' ? 'actDone' : 'actPlanned'));
@@ -116,7 +117,7 @@ export function ActionCard({ action, onChange }: { action: AiAction; onChange?: 
           {edit && titleKey ? (
             <div className="mt-1 space-y-1.5">
               <input value={title} onChange={(e) => setTitle(e.target.value)} className="w-full rounded-lg border border-border bg-surface px-2 py-1.5 outline-none focus:border-primary" aria-label={t('title_')} />
-              {a.kind !== 'save_report' && <input type="datetime-local" value={due} onChange={(e) => setDue(e.target.value)} className="w-full rounded-lg border border-border bg-surface px-2 py-1.5 outline-none focus:border-primary" aria-label={t('due')} />}
+              {a.kind !== 'save_report' && <DateTime24 value={due} onChange={setDue} className="w-full rounded-lg border border-border bg-surface px-2 py-1.5 outline-none focus:border-primary" ariaLabel={t('due')} />}
             </div>
           ) : (
             <div className="font-semibold">{titleKey ? String(p[titleKey] ?? '') : t('offerFor')}</div>

@@ -50,7 +50,7 @@ export function VoiceRecorder({ onSave, onClose, maxBytes }: { onSave: (f: File)
   const [secs, setSecs] = useState(0);
   const [level, setLevel] = useState(0);
   const [url, setUrl] = useState<string | null>(null);
-  const stamp = () => new Date().toLocaleString(locale, { dateStyle: 'short', timeStyle: 'short' }).replace(/[/:]/g, '-').replace(/,/g, '');
+  const stamp = () => new Date().toLocaleString(locale, { hourCycle: 'h23', dateStyle: 'short', timeStyle: 'short' }).replace(/[/:]/g, '-').replace(/,/g, '');
   const [name, setName] = useState(() => `${t('recordingName')} ${stamp()}`);
   const rec = useRef<MediaRecorder | null>(null);
   const chunks = useRef<Blob[]>([]);

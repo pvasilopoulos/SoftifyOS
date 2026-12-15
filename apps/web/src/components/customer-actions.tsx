@@ -146,7 +146,7 @@ export function CustomerActions({ customerId, customerName, canEdit }: { custome
   const extraCount = [extra.owner, extra.priority, extra.erpStatus, extra.from || extra.to, extra.overdue, extra.remarks].filter(Boolean).length;
 
   const d = (iso: string) => new Date(iso).toLocaleDateString(locale, { day: '2-digit', month: '2-digit', year: 'numeric' });
-  const hm = (iso: string) => new Date(iso).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' });
+  const hm = (iso: string) => new Date(iso).toLocaleTimeString(locale, { hourCycle: 'h23', hour: '2-digit', minute: '2-digit' });
   const dt = (iso: string | null) => (iso ? `${d(iso)} ${hm(iso)}` : '—');
   /** "14:00 → 15:30" the same day, "→ 03/12/2026" when it ends another day */
   const span = (a: Activity) => {
@@ -571,7 +571,7 @@ function Details({ a, canEdit, mobile, onEdit, onComplete, onResend }: { a: Acti
   const t = useTranslations('actions');
   const tc = useTranslations('crm');
   const locale = useLocale();
-  const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' }) : null);
+  const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString(locale, { hourCycle: 'h23', dateStyle: 'medium', timeStyle: 'short' }) : null);
   return (
     <div className="space-y-3 pt-3">
       <div className="rounded-xl border border-border bg-surface p-3.5">
@@ -643,7 +643,7 @@ function ActionsAi({ customerId, onClose }: { customerId: string; onClose: () =>
           <div className={clsx(res.busy && 'opacity-50')}>
             {res.asked && <p className="mb-2 flex items-center gap-1.5 text-xs text-muted"><ArrowRight size={12} /> {res.asked}</p>}
             <Markdown text={res.text} />
-            <p className="mt-2 text-[11px] text-muted">{t('aiBasedOn', { n: res.count ?? 0 })} · {new Date(res.at!).toLocaleTimeString(locale, { timeStyle: 'short' })}</p>
+            <p className="mt-2 text-[11px] text-muted">{t('aiBasedOn', { n: res.count ?? 0 })} · {new Date(res.at!).toLocaleTimeString(locale, { hourCycle: 'h23', timeStyle: 'short' })}</p>
           </div>
         )}
         <form onSubmit={(e) => { e.preventDefault(); if (question.trim().length >= 3) { run(question.trim()); setQuestion(''); } }}

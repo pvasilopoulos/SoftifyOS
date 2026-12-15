@@ -319,7 +319,7 @@ function Requests({ rows, onDone }: { rows: Usage['requests']; onDone: () => voi
           <li key={r.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5 text-sm">
             <span className="min-w-0 flex-1"><span className="font-medium">{r.name}</span> <span className="font-semibold tabular text-primary">+{usd(r.amount_usd)}</span>
               {r.reason && <span className="block text-xs text-muted">{r.reason}</span>}
-              <span className="block text-xs text-muted">{new Date(r.created_at).toLocaleString(locale, { dateStyle: 'short', timeStyle: 'short' })}{r.decided_by_name ? ` · ${r.decided_by_name}` : ''}</span></span>
+              <span className="block text-xs text-muted">{new Date(r.created_at).toLocaleString(locale, { hourCycle: 'h23', dateStyle: 'short', timeStyle: 'short' })}{r.decided_by_name ? ` · ${r.decided_by_name}` : ''}</span></span>
             {r.status === 'pending' ? (
               <span className="flex gap-1.5">
                 <button type="button" onClick={() => decide(r.id, false)} className={btn}><X size={14} /> {t('reject')}</button>
@@ -355,7 +355,7 @@ function Ledger({ rows, feat }: { rows: Usage['recent']; feat: (f: string) => st
           <tbody className="divide-y divide-border">
             {list.map((r, i) => (
               <tr key={i} title={r.request_id ?? undefined}>
-                <td className="whitespace-nowrap py-1.5 pr-3 tabular">{new Date(r.created_at).toLocaleString(locale, { dateStyle: 'short', timeStyle: 'medium' })}</td>
+                <td className="whitespace-nowrap py-1.5 pr-3 tabular">{new Date(r.created_at).toLocaleString(locale, { hourCycle: 'h23', dateStyle: 'short', timeStyle: 'medium' })}</td>
                 <td className="max-w-32 truncate py-1.5 pr-3">{r.user_name ?? '—'}</td>
                 <td className="py-1.5 pr-3">{feat(r.feature)}</td>
                 <td className="py-1.5 pr-3 font-mono">{r.model === '-' ? '—' : r.model}</td>
@@ -525,7 +525,7 @@ function ReconcileCard({ r, onChanged }: { r: Usage['reconciliation']; onChanged
         <div className="space-y-4">
           <div className="flex flex-wrap items-center gap-2 text-sm">
             <span className="flex items-center gap-1.5"><KeyRound size={14} className="text-muted" /> Admin ••••{meta.last4}</span>
-            {meta.last_run_at && <span className="text-xs text-muted">· {t('lastRun', { when: new Date(meta.last_run_at).toLocaleString(locale, { dateStyle: 'short', timeStyle: 'short' }) })}</span>}
+            {meta.last_run_at && <span className="text-xs text-muted">· {t('lastRun', { when: new Date(meta.last_run_at).toLocaleString(locale, { hourCycle: 'h23', dateStyle: 'short', timeStyle: 'short' }) })}</span>}
             <span className="flex-1" />
             <button type="button" onClick={remove} className="text-sm font-medium text-danger">{t('removeKey')}</button>
           </div>

@@ -3,6 +3,7 @@
 // a panel for customers / offers, and "from template".
 import { useEffect, useMemo, useRef, useState } from 'react';
 import clsx from 'clsx';
+import { DateTime24 } from './datetime24';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLocale, useTranslations } from 'next-intl';
 import { AtSign, Check, CheckCircle2, Circle, Flag, Loader2, MessageSquare, Paperclip, Plus, Send, Trash2, X } from 'lucide-react';
@@ -180,7 +181,7 @@ function TaskBody({ task, preset, onClose }: { task?: TaskDetail; preset?: Parti
             <label className="col-span-2 sm:col-span-1"><span className={small}>{t('priority')}</span>
               <select className={input} disabled={ro} value={v.priority} onChange={(e) => set('priority', e.target.value)}>{['1', '2', '3'].map((p) => <option key={p} value={p}>{tc(`prio_${p}`)}</option>)}</select></label>
             <label className="col-span-2"><span className={small}>{t('due')}</span>
-              <input type="datetime-local" className={input} disabled={ro} value={v.due_at} onChange={(e) => set('due_at', e.target.value)} /></label>
+              <DateTime24 className={input} disabled={ro} value={v.due_at} onChange={(x) => set('due_at', x)} /></label>
           </div>
           <div className="flex flex-wrap gap-1">
             {[[0, 'today'], [1, 'tomorrow'], [3, 'in3'], [7, 'in7'], [14, 'in14']].map(([n, k]) => (
@@ -286,7 +287,7 @@ function Comments({ task }: { task: TaskDetail }) {
           <li key={c.id} className="group flex gap-2.5">
             <Avatar name={c.user_name ?? '?'} size={30} />
             <div className="min-w-0 flex-1 rounded-2xl bg-surface-2 px-3 py-2">
-              <div className="flex items-center gap-2 text-xs"><b>{c.user_name ?? '—'}</b><span className="text-muted">{new Date(c.created_at).toLocaleString(locale, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>
+              <div className="flex items-center gap-2 text-xs"><b>{c.user_name ?? '—'}</b><span className="text-muted">{new Date(c.created_at).toLocaleString(locale, { hourCycle: 'h23', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>
                 {(c.user_id === meta.data?.me || meta.data?.can.all) && <button onClick={() => del(c.id)} className="ml-auto hidden text-muted hover:text-danger group-hover:block" aria-label={t('delete')}><Trash2 size={12} /></button>}</div>
               <p className="whitespace-pre-line text-sm">{render(c.body)}</p>
             </div>

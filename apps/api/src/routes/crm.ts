@@ -420,6 +420,30 @@ export default async function crmRoutes(app: FastifyInstance) {
       return { ok: true };
     });
 
+    // ---- move / resize in the calendar (drag & drop): new start and / or duration, nothing else changes
+    r.patch('/crm/activities/:id/time', async (req, reply) => {
+      const s = req.session;
+      const { id } = idParam.parse(req.params);
+      const b = z.object({ due_at: z.coerce.date(), duration_min: z.number().int().min(5).max(24 * 60).optional() }).parse(req.body);
+      const res = await withTenant(s.tenantId, async (tx) => {
+        const [old] = await tx`SELECT * FROM crm_activities WHERE id = ${id} FOR UPDATE`;
+        if (!old) return 404;
+        if (!mayEdit(s, old) || !can(s, 'customers.edit')) return 403;
+        const dur = b.duration_min ?? old.duration_min;
+        const shift = old.due_at ? b.due_at.getTime() - new Date(old.due_at).getTime() : 0;
+        await tx`UPDATE crm_activities SET due_at = ${b.due_at}, duration_min = ${dur},
+                   ends_at = CASE WHEN ends_at IS NULL THEN NULL ELSE ${b.due_at}::timestamptz + (${dur}::int * interval '1 minute') END,
+                   remind_at = ${remindAt(b.due_at, old.remind_before_min, old.status)},
+                   reminded = CASE WHEN ${shift} = 0 THEN reminded ELSE false END, updated_at = now()
+                 WHERE id = ${id}`;
+        await emitActivityEvents(tx, s.tenantId, 'updated', [id], by(s));
+        return 200;
+      });
+      if (res !== 200) return reply.code(res).send({ error: res === 404 ? 'not_found' : 'forbidden' });
+      await publish({ tenantId: s.tenantId, type: 'crm.changed', data: {} });
+      return { ok: true };
+    });
+
     // ---- bulk
     r.post('/crm/activities/bulk', async (req, reply) => {
       const s = req.session;

@@ -119,7 +119,7 @@ export function CustomerSummaryCard({ customerId }: { customerId: string }) {
       <div className="flex items-center gap-2">
         <Sparkles size={16} className="text-primary" />
         <h3 className="flex-1 text-sm font-semibold">{t('summaryTitle')}</h3>
-        {state.text && <span className="text-[11px] text-muted">{new Date(state.at!).toLocaleTimeString(locale, { timeStyle: 'short' })}</span>}
+        {state.text && <span className="text-[11px] text-muted">{new Date(state.at!).toLocaleTimeString(locale, { hourCycle: 'h23', timeStyle: 'short' })}</span>}
         <button type="button" onClick={run} disabled={state.busy} className="flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-medium text-primary hover:bg-primary-soft disabled:opacity-50">
           {state.busy ? <Loader2 size={13} className="animate-spin" /> : state.text ? <RefreshCw size={13} /> : <Wand2 size={13} />} {state.text ? t('refresh') : t('summarise')}
         </button>

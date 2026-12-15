@@ -488,3 +488,23 @@ describe('Workers (Settings → Workers)', () => {
     assert.equal((await me.call('POST', '/system/workers/jobs/delete', {})).status, 400);
   });
 });
+
+// ====================================================================== Calendar
+describe('Calendar', () => {
+  test('drag & drop: move and resize an activity; the events feed shows it', async () => {
+    const at = new Date(Date.now() + 3 * 864e5); at.setUTCHours(8, 0, 0, 0);
+    const a = await me.ok('POST', '/crm/activities', { type: 'meeting', subject: 'Calendar move test', customer_id: E.customerId, due_at: at.toISOString(), duration_min: 60 });
+    const to = new Date(at.getTime() + 864e5 + 90 * 60000);
+    await me.ok('PATCH', `/crm/activities/${a.id}/time`, { due_at: to.toISOString() });
+    let ev = (await me.ok('GET', `/events?from=${new Date(to.getTime() - 3600e3).toISOString()}&to=${new Date(to.getTime() + 3600e3).toISOString()}`)).find((x: { id: string }) => x.id === a.id);
+    assert.equal(new Date(ev.starts_at).getTime(), to.getTime());
+    assert.equal(new Date(ev.ends_at).getTime() - to.getTime(), 60 * 60000, 'duration kept');
+    assert.equal(ev.can_edit, true);
+    assert.ok(ev.owner_name);
+    await me.ok('PATCH', `/crm/activities/${a.id}/time`, { due_at: to.toISOString(), duration_min: 135 });
+    ev = (await me.ok('GET', `/events?from=${new Date(to.getTime() - 3600e3).toISOString()}&to=${new Date(to.getTime() + 3600e3).toISOString()}`)).find((x: { id: string }) => x.id === a.id);
+    assert.equal(new Date(ev.ends_at).getTime() - to.getTime(), 135 * 60000);
+    assert.equal((await me.call('PATCH', `/crm/activities/${a.id}/time`, { due_at: 'x' })).status, 400);
+    assert.equal((await me.call('PATCH', '/crm/activities/00000000-0000-0000-0000-000000000000/time', { due_at: to.toISOString() })).status, 404);
+  });
+});

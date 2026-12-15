@@ -144,7 +144,7 @@ export function ReportView({ title, def, setDef, saved, onSaved }: { title: stri
           <div className="mt-3"><ReportTable r={res.data} label={label} /></div>
         </details>
       )}
-      {res.data && <p className="text-right text-[11px] text-muted print:hidden">{t('generated', { d: new Date(res.data.generated_at).toLocaleTimeString(locale) })}</p>}
+      {res.data && <p className="text-right text-[11px] text-muted print:hidden">{t('generated', { d: new Date(res.data.generated_at).toLocaleTimeString(locale, { hourCycle: 'h23' }) })}</p>}
       {building && <BuilderDialog def={def} onApply={(d) => { setDef(d); setBuilding(false); }} onClose={() => setBuilding(false)} />}
       {saving && <SaveDialog def={def} saved={saved} defaultName={title} onClose={() => setSaving(false)} onSaved={(id) => { setSaving(false); onSaved?.(id); }} />}
     </div>

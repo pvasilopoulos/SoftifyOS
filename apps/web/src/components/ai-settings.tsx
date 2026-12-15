@@ -160,7 +160,7 @@ function ApiKeyCard({ data }: { data: Data }) {
             <KeyRound size={18} className="shrink-0 text-primary" />
             <div className="min-w-0 flex-1 text-sm">
               <div className="font-mono font-semibold">sk-ant-…{data.key.last4}</div>
-              <div className="text-xs text-muted">{t('keySetBy', { name: data.key.set_by_name ?? '—', date: new Date(data.key.set_at).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' }) })}</div>
+              <div className="text-xs text-muted">{t('keySetBy', { name: data.key.set_by_name ?? '—', date: new Date(data.key.set_at).toLocaleString(locale, { hourCycle: 'h23', dateStyle: 'medium', timeStyle: 'short' }) })}</div>
             </div>
             <button type="button" className={btn} disabled={!!busy} onClick={() => runTest()}>{busy === 'test' ? <Loader2 size={14} className="animate-spin" /> : <PlugZap size={14} />} {t('keyTest')}</button>
             <button type="button" className={btn} disabled={!!busy} onClick={() => { setEditing(true); setTest(null); }}><Pencil size={14} /> {t('keyChange')}</button>

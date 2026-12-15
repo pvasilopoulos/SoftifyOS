@@ -246,7 +246,7 @@ export function BackupsSection() {
   }
 
   const rel = (iso: string) => relative(iso, locale, { today: ta('today'), yesterday: ta('yesterday') });
-  const fmtDate = (iso: string) => new Date(iso).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' });
+  const fmtDate = (iso: string) => new Date(iso).toLocaleString(locale, { hourCycle: 'h23', dateStyle: 'medium', timeStyle: 'short' });
   const b = (n: number) => bytes(n, locale);
   const daily = d.items.filter((i) => i.kind === 'daily');
   const latest = daily[0] ?? d.items[0] ?? null;
@@ -334,7 +334,7 @@ export function BackupsSection() {
             value={latest ? b(latest.size) : '–'}
             sub={latest ? [latest.duration_s !== null && t('took', { t: secs(latest.duration_s) }), prev && delta(latest.size, prev.size, locale)].filter(Boolean).join(' · ') || rel(latest.created_at) : t('never')} />
           <Kpi icon={<Clock size={14} />} label={t('kNext')}
-            value={new Date(d.schedule.next_backup_at).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })}
+            value={new Date(d.schedule.next_backup_at).toLocaleTimeString(locale, { hourCycle: 'h23', hour: '2-digit', minute: '2-digit' })}
             sub={t('inTime', { t: until(d.schedule.next_backup_at) })} />
           <Kpi icon={<Layers size={14} />} label={t('kCount')} value={String(counts.all)}
             sub={t('countDetail', { d: counts.daily, w: counts.weekly, m: counts.monthly })} />
@@ -359,7 +359,7 @@ export function BackupsSection() {
                 <div className="min-w-0">
                   <div className="font-medium">{p.text}</div>
                   {p.key === 'verify' && d.verify && <div className="text-xs text-muted">{rel(d.verify.verified_at)} · {t('verifyDetail', { t: d.verify.tenants, c: d.verify.customers.toLocaleString(locale), o: d.verify.offers.toLocaleString(locale), f: d.verify.files })}</div>}
-                  {p.key === 'verify' && <div className="text-xs text-muted">{t('nextVerify', { when: new Date(d.schedule.next_verify_at).toLocaleString(locale, { weekday: 'long', hour: '2-digit', minute: '2-digit' }) })}</div>}
+                  {p.key === 'verify' && <div className="text-xs text-muted">{t('nextVerify', { when: new Date(d.schedule.next_verify_at).toLocaleString(locale, { hourCycle: 'h23', weekday: 'long', hour: '2-digit', minute: '2-digit' }) })}</div>}
                   {p.key === 'schedule' && <div className="text-xs text-muted">{t('retention', { d: d.retention.daily, w: d.retention.weekly, m: d.retention.monthly })}</div>}
                   {!p.ok && <div className="text-xs text-muted [overflow-wrap:anywhere]">{p.hint}</div>}
                 </div>

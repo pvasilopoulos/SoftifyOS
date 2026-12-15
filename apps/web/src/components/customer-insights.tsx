@@ -135,7 +135,7 @@ export function CustomerInsightsCard({ customerId, customerName }: { customerId:
               )}
               {next.data?.generated_at && (
                 <p className="text-[11px] text-muted">
-                  {t('generated', { when: new Date(next.data.generated_at).toLocaleString(locale, { dateStyle: 'short', timeStyle: 'short' }) })}
+                  {t('generated', { when: new Date(next.data.generated_at).toLocaleString(locale, { hourCycle: 'h23', dateStyle: 'short', timeStyle: 'short' }) })}
                   {next.data.by_name ? ` · ${next.data.by_name}` : ''}
                 </p>
               )}

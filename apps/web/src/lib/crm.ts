@@ -83,7 +83,7 @@ export function dueLabel(iso: string | null, locale: string, t: (k: 'today' | 't
   const d = new Date(iso);
   const day0 = new Date(); day0.setHours(0, 0, 0, 0);
   const diff = Math.floor((d.getTime() - day0.getTime()) / 864e5);
-  const hm = allDay ? '' : ` ${d.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })}`;
+  const hm = allDay ? '' : ` ${d.toLocaleTimeString(locale, { hourCycle: 'h23', hour: '2-digit', minute: '2-digit' })}`;
   if (diff === 0) return `${t('today')}${hm}`;
   if (diff === 1) return `${t('tomorrow')}${hm}`;
   if (diff === -1) return `${t('yesterday')}${hm}`;

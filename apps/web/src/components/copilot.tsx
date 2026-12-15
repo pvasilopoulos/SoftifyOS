@@ -214,7 +214,7 @@ function Conversations({ onPick, current }: { onPick: (id: string) => void; curr
         <li key={c.id} className={clsx('flex items-center gap-2 px-4 py-3', c.id === current && 'bg-primary-soft/40')}>
           <button type="button" onClick={() => onPick(c.id)} className="min-w-0 flex-1 text-left">
             <div className="truncate text-sm font-medium">{c.title || '—'}</div>
-            <div className="text-xs text-muted">{new Date(c.updated_at).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' })}</div>
+            <div className="text-xs text-muted">{new Date(c.updated_at).toLocaleString(locale, { hourCycle: 'h23', dateStyle: 'medium', timeStyle: 'short' })}</div>
           </button>
           <button type="button" aria-label={t('deleteChat')} onClick={async () => { await api(`/ai/conversations/${c.id}`, { method: 'DELETE' }); qc.invalidateQueries({ queryKey: ['ai-conversations'] }); }}
             className="grid h-8 w-8 place-items-center rounded-lg text-muted hover:bg-danger-soft hover:text-danger"><Trash2 size={14} /></button>

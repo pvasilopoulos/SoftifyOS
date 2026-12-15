@@ -2,6 +2,7 @@
 // CRM activity editor (create / edit / log), completion with outcome + follow-up, and a customer picker.
 import { useEffect, useMemo, useState } from 'react';
 import clsx from 'clsx';
+import { DateTime24 } from './datetime24';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useLocale, useTranslations } from 'next-intl';
 import { Building, Check, CheckCircle2, Loader2, Repeat, RotateCcw, Search, Trash2, X } from 'lucide-react';
@@ -189,8 +190,9 @@ function EditorBody({ a, preset, onClose, onSaved }: { a?: ActivityDetail; prese
     ),
     due_at: (c) => (
       <div className="space-y-1.5">
-        <input id={c.id} type={v.all_day ? 'date' : 'datetime-local'} className={c.className} aria-invalid={c.invalid}
-          value={v.all_day ? v.due_at.slice(0, 10) : v.due_at} onChange={(e) => set('due_at', v.all_day ? (e.target.value ? `${e.target.value}T09:00` : '') : e.target.value)} />
+        {v.all_day
+          ? <input id={c.id} type="date" className={c.className} aria-invalid={c.invalid} value={v.due_at.slice(0, 10)} onChange={(e) => set('due_at', e.target.value ? `${e.target.value}T09:00` : '')} />
+          : <DateTime24 id={c.id} className={c.className} invalid={c.invalid} value={v.due_at} onChange={(x) => set('due_at', x)} />}
         <div className="flex flex-wrap items-center gap-1">
           {!logMode && [[0, 'today'], [1, 'tomorrow'], [3, 'in3'], [7, 'in7']].map(([n, k]) => (
             <button key={k} type="button" onClick={() => set('due_at', toLocalInput(daysFromNow(n as number, v.due_at ? new Date(v.due_at).getHours() : 10, v.due_at ? new Date(v.due_at).getMinutes() : 0)))}
@@ -200,7 +202,7 @@ function EditorBody({ a, preset, onClose, onSaved }: { a?: ActivityDetail; prese
         </div>
       </div>
     ),
-    ends_at: (c) => <input id={c.id} type="datetime-local" className={c.className} aria-invalid={c.invalid} min={v.due_at || undefined} value={v.ends_at} onChange={(e) => set('ends_at', e.target.value)} />,
+    ends_at: (c) => <DateTime24 id={c.id} className={c.className} invalid={c.invalid} min={v.due_at || undefined} value={v.ends_at} onChange={(x) => set('ends_at', x)} />,
     requested_by: (c) => (
       <select id={c.id} className={c.className} value={v.requested_by} onChange={(e) => set('requested_by', e.target.value)}>
         <option value="">{t('none')}</option>
@@ -406,7 +408,7 @@ export function CompleteDialog({ activity: a, onClose, onDone }: { activity: Pic
                 ))}
               </div>
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                <input type="datetime-local" className={input} value={fuDue} onChange={(e) => setFuDue(e.target.value)} />
+                <DateTime24 className={input} value={fuDue} onChange={setFuDue} />
                 <select className={input} value={fuOwner} onChange={(e) => setFuOwner(e.target.value)}>
                   {(meta.data?.users ?? []).filter((u) => meta.data?.can.all || u.id === meta.data?.me || u.id === a.owner_id).map((u) => <option key={u.id} value={u.id}>{u.full_name}</option>)}
                 </select>
