@@ -148,9 +148,9 @@ export function BranchDialog({ customerId, branch, onClose }: { customerId: stri
         {v.seasonality === 'custom' && (
           <div className="mt-2 grid grid-cols-6 gap-1.5">
             {months.map((m, i) => (
-              <button key={m} type="button" onClick={() => toggleMonth(i + 1)} aria-pressed={v.season_months.includes(i + 1)}
+              <button key={m} type="button" onClick={() => toggleMonth(i + 1)} aria-pressed={v.season_months.includes(i + 1)} title={m} aria-label={m}
                 className={clsx('rounded-lg border py-2 text-xs font-medium', v.season_months.includes(i + 1) ? 'border-primary bg-primary-soft text-primary' : 'border-border')}>
-                {m}
+                {i + 1}
               </button>
             ))}
           </div>

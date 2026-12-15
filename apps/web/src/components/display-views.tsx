@@ -67,9 +67,8 @@ export function useStoreRowValues(b: Any, override?: Effective): DValues {
 export function useStoreDetailValues(b: Any, override?: Effective): DValues {
   const t = useTranslations('customer');
   const ts = useTranslations('status');
-  const months = t.raw('months') as string[];
   const sm = (b.season_months as number[] | undefined) ?? [];
-  const season = !b.seasonality ? null : b.seasonality === 'custom' ? (sm.length ? sm.map((m) => months[m - 1]).join(', ') : t('seasons.custom')) : t(`seasons.${b.seasonality}` as never);
+  const season = !b.seasonality ? null : b.seasonality === 'custom' ? (sm.length ? [...sm].sort((x, y) => x - y).join(', ') : t('seasons.custom')) : t(`seasons.${b.seasonality}` as never);
   return useValues('disp_store_details', {
     ongoing_status: str(b.ongoing_status_name) ? { value: str(b.ongoing_status_name), icon: Activity } : null,
     trade_name: str(b.trade_name) ? { value: str(b.trade_name), icon: Tag } : null,
