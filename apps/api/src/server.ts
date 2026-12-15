@@ -30,6 +30,7 @@ import systemRoutes from './routes/system.js';
 import erpRoutes from './routes/erp.js';
 import aiUsageRoutes from './routes/ai-usage.js';
 import insightRoutes from './routes/insights.js';
+import colorRuleRoutes from './routes/color-rules.js';
 
 const app = Fastify({
   logger: { level: env.isProd ? 'info' : 'warn' },
@@ -99,6 +100,7 @@ await app.register(async (api) => {
   await api.register(erpRoutes);
   await api.register(aiUsageRoutes);
   await api.register(insightRoutes);
+  await api.register(colorRuleRoutes);
 }, { prefix: '/api' });
 
 await startRealtime();

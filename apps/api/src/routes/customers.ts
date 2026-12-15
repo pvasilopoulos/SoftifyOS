@@ -8,6 +8,7 @@ import { publish } from '../realtime.js';
 import { emitEntityEvents, emitEvents } from '../webhooks.js';
 import { ALL_LISTS, canonicalName, canonicalizeFields } from '../lookups.js';
 import { filterSql, parseFilters } from '../filters.js';
+import { effectiveRules, rulesColumn, touchesStores } from '../color-rules.js';
 import { applyForm, loadCustom } from '../forms.js';
 import { runRules } from '../crm.js';
 
@@ -160,6 +161,10 @@ export default async function customerRoutes(app: FastifyInstance) {
     const archived = q.archived === '1' || f.c_archived === true;
 
     return withTenant(T, async (tx) => {
+      // Colour rules (Settings → Indexes): matching rule ids per row; in the tree, store rules also colour the stores
+      const ix = withBranches ? 'tree' : 'customers';
+      const rules = await effectiveRules(tx, s, ix);
+      const storeRules = withBranches ? rules.filter(touchesStores) : [];
       const order = q.sort === 'recent' ? tx`created_at DESC, id DESC`
         : q.sort === 'value' ? tx`annual_value DESC, id DESC` : tx`name, id`;
       const after = !cur ? tx``
@@ -170,6 +175,7 @@ export default async function customerRoutes(app: FastifyInstance) {
         SELECT id, code, kind, name, trade_name, status, category, tags, image_url, annual_value, address_city, address_region, source,
                vat, phone, email, custom, (SELECT full_name FROM users WHERE id = customers.account_manager_id) AS manager_name,
                companies_count, branches_count, spaces_count, created_at, archived_at
+               ${rulesColumn(tx, s, rules, ix, 'customers', { c: 'customers' })}
                ${withBranches ? tx`, (
                  SELECT coalesce(json_agg(x ORDER BY x.name), '[]') FROM (
                    SELECT b.id, b.name, b.trade_name, b.city, b.region, b.address, b.postal_code, b.phone, b.manager_name,
@@ -182,6 +188,7 @@ export default async function customerRoutes(app: FastifyInstance) {
                             AND o.status IN ('draft','in_progress','pending_approval','approved','sent'))::int AS open_offers,
                           (SELECT coalesce(json_agg(json_build_object('id', sp.id, 'name', sp.name, 'kind', sp.kind, 'area_sqm', sp.area_sqm, 'notes', sp.notes, 'custom', sp.custom)
                                   ORDER BY sp.name), '[]') FROM spaces sp WHERE sp.branch_id = b.id) AS spaces
+                          ${rulesColumn(tx, s, storeRules, 'stores', 'stores', { c: 'customers', b: 'b' })}
                    FROM branches b WHERE b.customer_id = customers.id ORDER BY b.name LIMIT 50) x
                ) AS branches` : tx``}
                ${withBranches && key ? tx`, ARRAY(SELECT b.id FROM branches b WHERE b.customer_id = customers.id AND (${likeAny(tx, 'b.search', key)})) AS matched_branches` : tx``}
@@ -227,6 +234,7 @@ export default async function customerRoutes(app: FastifyInstance) {
     const f = parseFilters(req.query as Record<string, unknown>, 'stores');
 
     return withTenant(T, async (tx) => {
+      const rules = await effectiveRules(tx, s, 'stores');
       const order = q.sort === 'city' ? tx`coalesce(b.city, ''), b.name, b.id`
         : q.sort === 'spaces' ? tx`b.spaces_count DESC, b.id DESC` : tx`b.name, b.id`;
       const after = !cur ? tx``
@@ -242,6 +250,7 @@ export default async function customerRoutes(app: FastifyInstance) {
                (SELECT name FROM lookup_values WHERE id = b.ongoing_status_id) AS ongoing_status_name,
                (SELECT count(*) FROM offers o WHERE o.branch_id = b.id
                  AND o.status IN ('draft','in_progress','pending_approval','approved','sent'))::int AS open_offers
+               ${rulesColumn(tx, s, rules, 'stores', 'stores', { c: 'c', b: 'b' })}
         FROM branches b JOIN customers c ON c.id = b.customer_id
         WHERE b.tenant_id = ${T} AND c.archived_at IS NULL
           ${q.status ? tx`AND b.status = ${q.status}` : tx``}

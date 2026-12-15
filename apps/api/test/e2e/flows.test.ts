@@ -259,3 +259,71 @@ describe('Backup alert', () => {
     await sleep(100);
   });
 });
+
+// ====================================================================== Colour rules of the index pages
+describe('Colour rules (Settings → Indexes)', () => {
+  const rule = (o: Record<string, unknown>) => ({ index_key: 'customers', scope: 'organization', name: 'R', color: 'orange', style: 'stripe', ...o });
+  const rowRules = async (cl: Client, path: string, id: string) => {
+    const r = await cl.ok('GET', path);
+    return (r.items.find((x: { id: string }) => x.id === id)?.color_rules ?? null) as string[] | null;
+  };
+  let sales: Client;
+  let risky: string;
+
+  before(async () => {
+    sales = c();
+    await sales.ok('POST', '/auth/login', { email: 'sales@e2e.test', password: PASSWORD });
+  });
+
+  test('validation and permissions', async () => {
+    assert.equal((await me.call('POST', '/settings/index-colors', rule({ filters: {} }))).status, 400, 'needs a condition');
+    assert.equal((await me.call('POST', '/settings/index-colors', rule({ filters: { c_archived: '1' } }))).status, 400, 'archive switch is not a condition');
+    assert.equal((await me.call('POST', '/settings/index-colors', rule({ filters: { nope: 'x' } }))).status, 400);
+    assert.equal((await me.call('POST', '/settings/index-colors', rule({ color: 'pink', filters: { c_risk: 'medium' } }))).status, 400);
+    assert.equal((await sales.call('POST', '/settings/index-colors', rule({ filters: { c_risk: 'medium' } }))).status, 403, 'organisation rules: admins only');
+  });
+
+  test('matching rules come with every listed row (personal first, then organisation)', async () => {
+    risky = (await me.ok('POST', '/settings/index-colors', rule({ name: 'Κίνδυνος', filters: { c_risk: 'medium' } }))).id;
+    const quiet = (await me.ok('POST', '/settings/index-colors', rule({ name: 'Ήσυχος', color: 'red', style: 'tint', filters: { c_risk: 'high' } }))).id;
+    const mine = (await sales.ok('POST', '/settings/index-colors', rule({ scope: 'personal', name: 'Χωρίς επαφή', style: 'badge', label: 'Κάλεσε', filters: { c_no_contact: '30' } }))).id;
+    assert.deepEqual(await rowRules(me, '/customers?limit=100', E.customerId), [risky]);
+    assert.deepEqual(await rowRules(sales, '/customers?limit=100', E.customerId), [mine, risky]);
+    const eff = await sales.ok('GET', '/index-colors');
+    assert.deepEqual(eff.rules.customers.map((x: { id: string }) => x.id), [mine, risky, quiet]);
+    const prev = await me.ok('POST', '/settings/index-colors/preview', { index_key: 'customers', filters: { c_risk: 'medium' } });
+    assert.equal(prev.count, 1);
+    // Personal rules are private
+    assert.equal((await me.ok('GET', '/settings/index-colors')).mine.length, 0);
+    assert.equal((await me.call('DELETE', `/settings/index-colors/${mine}`)).status, 403);
+  });
+
+  test('roles, hiding for oneself, disabling and order', async () => {
+    await me.ok('PUT', `/settings/index-colors/${risky}`, { name: 'Κίνδυνος', color: 'orange', style: 'stripe', roles: ['owner'], filters: { c_risk: 'medium' }, enabled: true });
+    assert.ok(!(await rowRules(sales, '/customers?limit=100', E.customerId))!.includes(risky), 'not for the sales role');
+    await me.ok('PUT', `/settings/index-colors/${risky}`, { name: 'Κίνδυνος', color: 'orange', style: 'stripe', roles: [], filters: { c_risk: 'medium' }, enabled: true });
+    await sales.ok('PUT', '/me/index-colors-hidden', { id: risky, hidden: true });
+    assert.ok(!(await rowRules(sales, '/customers?limit=100', E.customerId))!.includes(risky), 'hidden for me');
+    assert.deepEqual(await rowRules(me, '/customers?limit=100', E.customerId), [risky], 'others still see it');
+    await sales.ok('PUT', '/me/index-colors-hidden', { id: risky, hidden: false });
+    assert.ok((await rowRules(sales, '/customers?limit=100', E.customerId))!.includes(risky));
+    const s = await me.ok('GET', '/settings/index-colors');
+    const ids = s.organization.filter((x: { index_key: string }) => x.index_key === 'customers').map((x: { id: string }) => x.id).reverse();
+    await me.ok('PUT', '/settings/index-colors-order', { index_key: 'customers', scope: 'organization', ids });
+    assert.deepEqual((await me.ok('GET', '/index-colors')).rules.customers.map((x: { id: string }) => x.id), ids);
+  });
+
+  test('stores list and the tree (store rules also colour the stores)', async () => {
+    const branch = (await me.ok('GET', '/branches?limit=100')).items[0];
+    const st = (await me.ok('POST', '/settings/index-colors', rule({ index_key: 'stores', name: 'Ενεργό', filters: { b_status: branch.status, c_risk: 'medium' } }))).id;
+    assert.deepEqual(await rowRules(me, '/branches?limit=100', branch.id), [st]);
+    const tr = (await me.ok('POST', '/settings/index-colors', rule({ index_key: 'tree', name: 'Με κατάστημα', filters: { b_status: branch.status } }))).id;
+    const tree = await me.ok('GET', '/customers?limit=100&include=branches');
+    const row = tree.items.find((x: { id: string }) => x.id === E.customerId);
+    assert.deepEqual(row.color_rules, [tr]);
+    assert.deepEqual(row.branches.find((b: { id: string }) => b.id === branch.id).color_rules, [tr]);
+    // The new filters work as plain filters too
+    const f = await me.ok('GET', '/customers?limit=100&f_c_risk=any&f_c_no_contact=30');
+    assert.deepEqual(f.items.map((x: { id: string }) => x.id), [E.customerId]);
+  });
+});

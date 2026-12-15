@@ -16,7 +16,9 @@ type Def =
   | { entity: Entity; type: 'bool' }
   | { entity: Entity; type: 'days'; col: string }   // relative date: within the last N days (stays correct over time)
   | { entity: 'b'; type: 'city' }
-  | { entity: 'c'; type: 'manager' };
+  | { entity: 'c'; type: 'manager' }
+  | { entity: 'c'; type: 'risk'; values: readonly string[] }        // customer_risk level (Customers at risk)
+  | { entity: 'c'; type: 'no_contact'; values: readonly string[] }; // no completed activity for at least N days
 
 export const FILTERS = {
   c_status: { entity: 'c', type: 'enum', col: 'status', values: ['active', 'prospect', 'negotiation', 'inactive'] },
@@ -33,6 +35,8 @@ export const FILTERS = {
   c_updated: { entity: 'c', type: 'days', col: 'updated_at' },
   c_mine: { entity: 'c', type: 'bool' },
   c_archived: { entity: 'c', type: 'bool' },
+  c_risk: { entity: 'c', type: 'risk', values: ['high', 'medium', 'any'] },
+  c_no_contact: { entity: 'c', type: 'no_contact', values: ['30', '60', '90', '180', '365'] },
   b_status: { entity: 'b', type: 'enum', col: 'status', values: ['active', 'inactive'] },
   b_city: { entity: 'b', type: 'city' },
   b_prefecture: { entity: 'b', type: 'text', col: 'region' },
@@ -97,7 +101,7 @@ export function parseFilters(query: Record<string, unknown>, index: IndexKey): F
     if (!v) continue;
     if (def.type === 'bool') { if (v === '1' || v === 'true') out[key] = true; continue; }
     if (def.type === 'days') { const n = Number(v); if (Number.isInteger(n) && n >= 1 && n <= 3650) out[key] = v; continue; }
-    if (def.type === 'enum' && !def.values.includes(v)) continue;
+    if ((def.type === 'enum' || def.type === 'risk' || def.type === 'no_contact') && !def.values.includes(v)) continue;
     if (def.type === 'uuid' && !UUID.test(v)) continue;
     if (def.type === 'manager' && v !== 'me' && !UUID.test(v)) continue;
     out[key] = v;
@@ -125,6 +129,12 @@ const and = (tx: Tx, parts: Frag[]) => parts.reduce((acc, p, i) => (i === 0 ? p 
  * Customer conditions apply to the customer row, store/space conditions become EXISTS sub-queries.
  */
 export function filterSql(tx: Tx, f: FilterValues, s: Session, target: 'customers' | 'stores', alias: { c: string; b?: string }) {
+  const e = filterExpr(tx, f, s, target, alias);
+  return e ? tx`AND ${e}` : tx``;
+}
+
+/** The filters as one boolean expression (null = no condition); colour rules use it in the select list. */
+export function filterExpr(tx: Tx, f: FilterValues, s: Session, target: 'customers' | 'stores', alias: { c: string; b?: string }): Frag | null {
   const parts: Record<Entity, Frag[]> = { c: [], b: [], s: [] };
   const al: Record<Entity, string> = { c: alias.c, b: target === 'stores' ? alias.b! : 'fb', s: 'fs' };
   for (const [key, value] of Object.entries(f) as [FilterKey, FilterValue][]) {
@@ -152,6 +162,15 @@ export function filterSql(tx: Tx, f: FilterValues, s: Session, target: 'customer
         parts[def.entity].push(tx`${a}.${tx(def.col)} = ${value as string}`); break;
       case 'manager':
         parts.c.push(tx`${a}.account_manager_id = ${value === 'me' ? s.userId : (value as string)}`); break;
+      case 'risk':
+        parts.c.push(value === 'any'
+          ? tx`EXISTS (SELECT 1 FROM customer_risk fr WHERE fr.tenant_id = ${a}.tenant_id AND fr.customer_id = ${a}.id AND fr.level IN ('high', 'medium'))`
+          : tx`EXISTS (SELECT 1 FROM customer_risk fr WHERE fr.tenant_id = ${a}.tenant_id AND fr.customer_id = ${a}.id AND fr.level = ${value as string})`);
+        break;
+      case 'no_contact':
+        parts.c.push(tx`NOT EXISTS (SELECT 1 FROM crm_activities fa WHERE fa.tenant_id = ${a}.tenant_id AND fa.customer_id = ${a}.id AND fa.status = 'done'
+          AND coalesce(fa.completed_at, fa.due_at) >= now() - (${Number(value)} * interval '1 day'))`);
+        break;
       case 'days':
         parts[def.entity].push(tx`${a}.${tx(def.col)} >= now() - (${Number(value)} * interval '1 day')`); break;
       case 'city':
@@ -175,7 +194,7 @@ export function filterSql(tx: Tx, f: FilterValues, s: Session, target: 'customer
     out.push(...parts.b);
     if (parts.s.length) out.push(spaceExists(alias.b!));
   }
-  return out.length ? tx`AND ${and(tx, out)}` : tx``;
+  return out.length ? and(tx, out) : null;
 }
 
 /** Saved-view filters ({ c_status: 'active', s_area_min: '100' }) → the query-string shape parseFilters reads. */

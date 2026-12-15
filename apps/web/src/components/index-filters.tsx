@@ -28,7 +28,7 @@ function useCustomFilters() {
   return ((me?.tenant as { custom_filters?: CustomFilter[] } | undefined)?.custom_filters ?? []);
 }
 /** Label of any filter key (built-in from the messages, custom from its field). */
-function useFilterLabel() {
+export function useFilterLabel() {
   const tf = useTranslations('filters');
   const locale = useLocale();
   const custom = useCustomFilters();
@@ -46,7 +46,7 @@ export const DEFAULT_FILTERS: Record<IndexKey, string[]> = {
   stores: ['b_city', 'b_geo_zone', 'b_tour', 'b_ongoing_status', 'b_status', 'c_mine'],
 };
 
-function useDefs() {
+export function useDefs() {
   const ts = useTranslations('status');
   const tf = useTranslations('filters');
   const custom = useCustomFilters();
@@ -69,6 +69,8 @@ function useDefs() {
     c_updated: { t: 'enum', values: ['7', '30', '90', '365'], label: (v) => tf('lastDays', { n: Number(v) }) },
     c_mine: { t: 'bool' },
     c_archived: { t: 'bool' },
+    c_risk: { t: 'enum', values: ['high', 'medium', 'any'], label: (v) => tf(`risk_${v}` as never) },
+    c_no_contact: { t: 'enum', values: ['30', '60', '90', '180', '365'], label: (v) => tf('noContactDays', { n: Number(v) }) },
     b_status: { t: 'enum', values: ['active', 'inactive'], label: (v) => tf(`bstatus_${v}` as never) },
     b_city: { t: 'city', source: 'branches' },
     b_prefecture: { t: 'name', list: 'prefecture' },
@@ -105,6 +107,21 @@ export function useIndexFilters(index: IndexKey) {
 }
 export type IndexFilterState = ReturnType<typeof useIndexFilters>;
 
+/** The same filter state kept in memory (colour-rule editor): every filter of `visible` can be set. */
+export function useLocalFilterState(index: IndexKey, visible: string[], initial: Record<string, string>): IndexFilterState {
+  const [values, setValues] = useState<Record<string, string>>(initial);
+  const active = Object.fromEntries(Object.entries(values).filter(([, v]) => v !== '' && v != null));
+  return {
+    index, visible, values: active,
+    set: (k: string, v: string) => setValues((x) => ({ ...x, [k]: v })),
+    remove: (keys: string[]) => setValues((x) => Object.fromEntries(Object.entries(x).filter(([k]) => !keys.includes(k)))),
+    reset: () => setValues({}),
+    replace: (v: Record<string, string>) => setValues({ ...v }),
+    query: Object.entries(active).map(([k, v]) => `f_${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join('&'),
+    count: new Set(Object.keys(active).map((k) => k.replace(/_(min|max)$/, ''))).size,
+  };
+}
+
 /** Option lists, loaded only for the filters that are visible. */
 function useOptions(visible: string[], defs: Record<string, Kind>) {
   const lists = [...new Set(visible.map((k) => defs[k]).filter((d): d is Extract<Kind, { list: string }> => !!d && 'list' in d).map((d) => d.list))];
@@ -118,7 +135,7 @@ function useOptions(visible: string[], defs: Record<string, Kind>) {
   return { lookups: lookups.data ?? {}, custCities: custCities.data ?? [], storeCities: storeCities.data ?? [], users: users.data ?? [] };
 }
 
-function useOptionsFor(state: IndexFilterState) {
+export function useOptionsFor(state: IndexFilterState) {
   const defs = useDefs();
   const tf = useTranslations('filters');
   const locale = useLocale();
@@ -198,7 +215,7 @@ export function IndexFilterMenu({ state }: { state: IndexFilterState }) {
   );
 }
 
-function FilterControl({ k, kind, state, options }: { k: string; kind: Kind; state: IndexFilterState; options: { value: string; label: string; hint?: string }[] }) {
+export function FilterControl({ k, kind, state, options }: { k: string; kind: Kind; state: IndexFilterState; options: { value: string; label: string; hint?: string }[] }) {
   const t = useTranslations('customers');
   const tf = useTranslations('filters');
   const name = useFilterLabel()(k);

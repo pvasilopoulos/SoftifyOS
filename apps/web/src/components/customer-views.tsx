@@ -14,6 +14,7 @@ import {
 import { api, type Page } from '@/lib/api';
 import { Link } from '@/i18n/navigation';
 import { EntityTile, Skeleton } from './ui';
+import { RuleBadges, useRowColors } from './index-colors';
 import { BranchDialog, type BranchLike } from './customer-dialogs';
 import { BranchDetailsDisplay, CustomerRowParts, SpaceChip, StoreRowParts } from './display-views';
 import { DisplayCustomizeButton } from './display';
@@ -185,6 +186,7 @@ const offerHref = (customerId: string, customerName: string, branchId: string) =
 
 export function CustomerTreeView({ filters, mode }: { filters: ListFilters; mode: ExpandMode }) {
   const t = useTranslations('customers');
+  const colorsOf = useRowColors('tree');
   const tc = useTranslations('customer');
   const qc = useQueryClient();
   // Expansion = default for everyone ("all" / "none") + per-row exceptions, so "expand all" also covers pages loaded later
@@ -235,10 +237,11 @@ export function CustomerTreeView({ filters, mode }: { filters: ListFilters; mode
             const c = rows[it.index];
             const open = isOpen(c);
             const matched = new Set(c.matched_branches ?? []);
+            const col = colorsOf((c as Record<string, unknown>).color_rules);
             return (
               <div key={c.id} data-index={it.index} ref={v.measureElement}
                 style={{ position: 'absolute', top: 0, left: 0, right: 0, transform: `translateY(${it.start - v.options.scrollMargin}px)` }} className="pb-3">
-                <div className={clsx('card overflow-hidden', open && 'border-primary/30')}>
+                <div style={col.style} className={clsx('card overflow-hidden', open && 'border-primary/30')}>
                   {/* Customer row */}
                   <div className="flex items-center gap-2 p-3">
                     <button onClick={() => setToggled((s) => toggle(s, c.id))} aria-expanded={open} aria-label={`${open ? t('collapse') : t('expand')}: ${c.name}`}
@@ -251,6 +254,7 @@ export function CustomerTreeView({ filters, mode }: { filters: ListFilters; mode
                       <div className="min-w-0 flex-1">
                         <div className="truncate font-semibold hover:text-primary">{c.name}</div>
                         <div className="min-w-0 text-xs text-muted">{p.line}</div>
+                        <RuleBadges rules={col.badges} className="mt-1" />
                         <div className="mt-1 empty:hidden sm:hidden">{p.badges}</div>
                       </div>
                     </Link>
@@ -267,13 +271,14 @@ export function CustomerTreeView({ filters, mode }: { filters: ListFilters; mode
                         // 'Expand all' opens every store (details + spaces) too; a tap on a store flips it
                         const storeOpen = (mode === 'all') !== openStores.has(b.id);
                         const last = i === c.branches.length - 1 && c.branches_count <= c.branches.length;
+                        const bcol = colorsOf((b as Record<string, unknown>).color_rules, false);
                         return (
                           <li key={b.id} className="relative pl-9 pr-3">
                             {/* tree connector */}
                             <span className={clsx('absolute left-[29px] top-0 w-px bg-border', last ? 'h-[26px]' : 'h-full')} />
                             <span className="absolute left-[29px] top-[26px] h-px w-3 bg-border" />
                             {/* Phone: name gets the full width; status + actions go on a second line */}
-                            <div className={clsx('ml-3 flex flex-wrap items-center gap-x-1 gap-y-1.5 rounded-xl px-2 py-2 sm:flex-nowrap', matched.has(b.id) && 'bg-warning-soft ring-1 ring-warning/40')}>
+                            <div style={bcol.style} className={clsx('ml-3 flex flex-wrap items-center gap-x-1 gap-y-1.5 rounded-xl px-2 py-2 sm:flex-nowrap', matched.has(b.id) && 'bg-warning-soft ring-1 ring-warning/40')}>
                               <button onClick={() => setOpenStores((s) => toggle(s, b.id))} aria-expanded={storeOpen}
                                 className="flex min-w-0 basis-full items-center gap-2.5 text-left sm:basis-auto sm:flex-1">
                                 <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-primary-soft text-primary"><Store size={15} /></span>
@@ -281,6 +286,7 @@ export function CustomerTreeView({ filters, mode }: { filters: ListFilters; mode
                                 <div className="min-w-0 flex-1">
                                   <div className="flex min-w-0 flex-wrap items-baseline gap-x-1 text-sm font-medium sm:flex-nowrap"><span className="line-clamp-2 sm:truncate">{b.name}</span>{p.title}</div>
                                   <div className="min-w-0 text-xs text-muted">{p.line}</div>
+                                  <RuleBadges rules={bcol.badges} className="mt-1" />
                                 </div>
                                 <span className="hidden shrink-0 sm:block">{p.badges}</span>
                                 </>)}</StoreRowParts>
@@ -347,6 +353,7 @@ type StoreRow = {
 
 export function StoresView({ filters: f }: { filters: StoreFilters }) {
   const t = useTranslations('customers');
+  const colorsOf = useRowColors('stores');
   const query = useInfiniteQuery({
     queryKey: ['branches', f],
     initialPageParam: null as string | null,
@@ -375,15 +382,17 @@ export function StoresView({ filters: f }: { filters: StoreFilters }) {
         <div ref={listRef} style={{ height: v.getTotalSize(), position: 'relative' }}>
           {items.map((it) => {
             const b = rows[it.index];
+            const col = colorsOf(b.color_rules);
             return (
               <div key={b.id} data-index={it.index} ref={v.measureElement} style={{ position: 'absolute', top: 0, left: 0, right: 0, transform: `translateY(${it.start - v.options.scrollMargin}px)` }} className="pb-3">
-                <div className="card flex items-center gap-3 p-3.5 transition hover:border-primary/40">
+                <div style={col.style} className="card flex items-center gap-3 p-3.5 transition hover:border-primary/40">
                   <StoreRowParts b={b}>{(p) => (<>
                   <Link href={`/customers/${b.customer_id}?tab=branches&branch=${b.id}`} className="flex min-w-0 flex-1 items-center gap-3">
                     <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-primary-soft text-primary"><Store size={22} /></span>
                     <div className="min-w-0 flex-1">
                       <div className="flex min-w-0 items-baseline gap-x-1 font-semibold"><span className="truncate">{b.name}</span>{p.title}</div>
                       <div className="mt-0.5 min-w-0 text-xs text-muted">{p.line}</div>
+                      <RuleBadges rules={col.badges} className="mt-1" />
                       <div className="mt-1 empty:hidden sm:hidden">{p.badges}</div>
                     </div>
                   </Link>

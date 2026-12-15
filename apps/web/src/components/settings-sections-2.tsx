@@ -4,7 +4,7 @@ import { useState, type ReactNode } from 'react';
 import clsx from 'clsx';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslations } from 'next-intl';
-import { ArrowDown, ArrowUp, Bookmark, Check, ChevronDown, Eye, EyeOff, CircleUser, Contact, DatabaseZap, Landmark, LayoutList, ListFilter, ListTree, Loader2, PenLine, Search, ShieldCheck, Store, Users, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, Bookmark, Palette, Check, ChevronDown, Eye, EyeOff, CircleUser, Contact, DatabaseZap, Landmark, LayoutList, ListFilter, ListTree, Loader2, PenLine, Search, ShieldCheck, Store, Users, X } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useRoles } from './roles-settings';
 import { Dialog } from './customer-dialogs';
@@ -14,6 +14,7 @@ import { ManageViews, useSavedViews } from './saved-views';
 import { RegistrySettingsPanel, useRegistryConfig } from './registry';
 import { matchRank } from '@/lib/search';
 import { useToast } from './providers';
+import { ColorRulesEditor, useColorRuleSettings } from './index-color-settings';
 
 const primaryBtn = 'flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-primary px-4 py-2.5 font-semibold text-white shadow-sm disabled:opacity-60';
 const ghostBtn = 'flex items-center justify-center gap-2 rounded-xl border border-border bg-surface px-4 py-2.5 font-medium';
@@ -194,6 +195,8 @@ export function IndexesSettingsSection() {
   const { data } = useQuery({ queryKey: ['settings', 'indexes'], queryFn: () => api<IndexPrefs>('/settings/indexes') });
   const roles = useRoles().data?.roles ?? [];
   const savedCount = useSavedViews().data?.views.length ?? 0;
+  const colorRules = useColorRuleSettings().data;
+  const tr = useTranslations('colorRules');
   const [open, setOpen] = useState<string | null>(null);
   const done = () => { qc.invalidateQueries({ queryKey: ['settings', 'indexes'] }); qc.invalidateQueries({ queryKey: ['me'] }); toast({ title: ts('saved') }); };
   const fail = () => toast({ title: ts('error') });
@@ -251,6 +254,17 @@ export function IndexesSettingsSection() {
     ),
   });
 
+  const viewName = (ix: IndexKey) => tc(ix === 'customers' ? 'viewList' : ix === 'tree' ? 'viewTree' : 'viewStores');
+  const colorItem = (ix: IndexKey): SettingsItem => {
+    const org = colorRules?.organization.filter((r) => r.index_key === ix).length ?? 0;
+    const mine = colorRules?.mine.filter((r) => r.index_key === ix).length ?? 0;
+    return {
+      key: `colors-${ix}`, icon: Palette, title: tr('title', { view: viewName(ix) }), keywords: 'χρώματα χρωματικοί κανόνες ζώνη colour color rules highlight',
+      summary: tr('summary', { org, mine }),
+      content: <ColorRulesEditor index={ix} available={data.filters[ix].available} roles={roles} />,
+    };
+  };
+
   return (
     <SettingsItems placeholder={ts('searchIn')} groups={[
       { key: 'customers', icon: Contact, title: t('moduleCustomers'), hint: t('moduleCustomersHint'), items: [
@@ -261,6 +275,9 @@ export function IndexesSettingsSection() {
         filterItem('customers', Users),
         filterItem('tree', ListTree),
         filterItem('stores', Store),
+        colorItem('customers'),
+        colorItem('tree'),
+        colorItem('stores'),
       ] },
     ]} />
   );

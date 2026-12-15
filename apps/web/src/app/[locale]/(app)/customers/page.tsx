@@ -12,6 +12,7 @@ import { Link } from '@/i18n/navigation';
 import { EntityTile, PageHeader, Skeleton } from '@/components/ui';
 import { ActiveFilterChips, CustomerTreeView, ExpandToggle, SortMenu, StoresView, type ExpandMode } from '@/components/customer-views';
 import { IndexFilterMenu, useFilterChips, useIndexFilters } from '@/components/index-filters';
+import { ColorLegend, RuleBadges, useRowColors } from '@/components/index-colors';
 import { useMe } from '@/components/app-shell';
 import { tabStore } from '@/lib/tab-store';
 import { decodeConfig, ManageViewsDialog, sameConfig, SavedViewsBar, SaveViewButton, useSavedViews, type SavedView, type ViewConfig } from '@/components/saved-views';
@@ -66,6 +67,7 @@ function CustomersPageInner() {
   const isStores = view === 'stores';
   const filters = isStores ? storeFilters : view === 'tree' ? treeFilters : custFilters;
   const custChips = useFilterChips(custFilters);
+  const colorsOf = useRowColors('customers');
   const treeChips = useFilterChips(treeFilters);
   const storeChips = useFilterChips(storeFilters);
 
@@ -201,6 +203,7 @@ function CustomersPageInner() {
       </div>
       {manage && <ManageViewsDialog onClose={() => setManage(false)} onApply={applyView} />}
       <ActiveFilterChips chips={chips} />
+      {view && <ColorLegend index={view === 'list' ? 'customers' : view} filters={filters} />}
 
       {view === 'tree' ? <CustomerTreeView filters={{ sort, q: dq, extra: treeFilters.query }} mode={expand} />
       : isStores ? <StoresView filters={{ q: dq, sort: sSort, extra: storeFilters.query }} />
@@ -212,14 +215,16 @@ function CustomersPageInner() {
         <div ref={listRef} style={{ height: v.getTotalSize(), position: 'relative' }}>
           {items.map((it) => {
             const c = rows[it.index];
+            const col = colorsOf((c as Record<string, unknown>).color_rules);
             return (
               <div key={c.id} data-index={it.index} ref={v.measureElement} style={{ position: 'absolute', top: 0, left: 0, right: 0, transform: `translateY(${it.start - v.options.scrollMargin}px)` }} className="pb-3">
-                <Link href={`/customers/${c.id}`} className={clsx('card flex items-center gap-3.5 p-3.5 transition hover:border-primary/40', c.archived_at && 'opacity-60')}>
+                <Link href={`/customers/${c.id}`} style={col.style} className={clsx('card flex items-center gap-3.5 p-3.5 transition hover:border-primary/40', c.archived_at && 'opacity-60')}>
                   <CustomerRowParts c={c as unknown as Record<string, unknown>}>{(p) => (<>
                   <CustomerAvatar name={c.name} />
                   <div className="min-w-0 flex-1">
                     <div className="truncate font-semibold">{c.name}</div>
                     <div className="min-w-0 text-sm text-muted">{p.line}</div>
+                    <RuleBadges rules={col.badges} className="mt-1" />
                     <div className="mt-1 min-w-0 overflow-hidden empty:hidden">{p.badges}</div>
                   </div>
                   <div className="hidden text-right sm:block">{p.side}</div>
