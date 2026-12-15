@@ -4,6 +4,8 @@
     "tagline": "Enterprise Business OS"
   },
   "nav": {
+    "menu": "Μενού",
+    "closeMenu": "Κλείσιμο μενού",
     "home": "Αρχική",
     "customers": "Πελάτες",
     "offers": "Προσφορές",

@@ -4,6 +4,8 @@
     "tagline": "Enterprise Business OS"
   },
   "nav": {
+    "menu": "Menu",
+    "closeMenu": "Close menu",
     "home": "Home",
     "customers": "Customers",
     "offers": "Offers",
