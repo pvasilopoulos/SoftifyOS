@@ -3,7 +3,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { optEmails } from '../email-list.js';
-import { decodeCursor, encodeCursor, likeAny, searchKey, searchPatterns, withTenant, type Tx } from '../db.js';
+import { decodeCursor, encodeCursor, likeAny, narrowSearch, searchKey, searchPatterns, withTenant, type Tx } from '../db.js';
 import { can, requireAuth, type Session } from '../auth.js';
 import { publish } from '../realtime.js';
 import { emitEntityEvents, emitEvents } from '../webhooks.js';
@@ -154,7 +154,7 @@ export default async function customerRoutes(app: FastifyInstance) {
     const s = req.session;
     const T = s.tenantId;
     const cur = decodeCursor<[string, string]>(q.cursor);
-    const key = q.q && q.q.length >= 2 ? searchPatterns(q.q) : null;
+    const key0 = q.q && q.q.length >= 2 ? searchPatterns(q.q) : null;
     const manager = q.manager === 'me' ? s.userId : q.manager;
     const withBranches = q.include === 'branches';
     // f_* = filters from Settings → Indexes (customer, store and space fields)
@@ -162,6 +162,7 @@ export default async function customerRoutes(app: FastifyInstance) {
     const archived = q.archived === '1' || f.c_archived === true;
 
     return withTenant(T, async (tx) => {
+      const key = await narrowSearch(tx, T, key0, withBranches ? ['customers', 'branches'] : ['customers']);
       // Colour rules (Settings → Indexes): matching rule ids per row; in the tree, store rules also colour the stores
       const ix = withBranches ? 'tree' : 'customers';
       const rules = await effectiveRules(tx, s, ix);
@@ -231,10 +232,11 @@ export default async function customerRoutes(app: FastifyInstance) {
     const s = req.session;
     const T = s.tenantId;
     const cur = decodeCursor<string[]>(q.cursor);
-    const key = q.q && q.q.length >= 2 ? searchPatterns(q.q) : null;
+    const key0 = q.q && q.q.length >= 2 ? searchPatterns(q.q) : null;
     const f = parseFilters(req.query as Record<string, unknown>, 'stores');
 
     return withTenant(T, async (tx) => {
+      const key = await narrowSearch(tx, T, key0, ['branches', 'customers']);
       const rules = await effectiveRules(tx, s, 'stores');
       const order = q.sort === 'city' ? tx`coalesce(b.city, ''), b.name, b.id`
         : q.sort === 'spaces' ? tx`b.spaces_count DESC, b.id DESC` : tx`b.name, b.id`;
@@ -298,7 +300,7 @@ export default async function customerRoutes(app: FastifyInstance) {
     const s = req.session;
     const T = s.tenantId;
     const f = parseFilters(req.query as Record<string, unknown>, q.tree === '1' ? 'tree' : 'customers');
-    const key = q.q && q.q.length >= 2 ? searchPatterns(q.q) : null;
+    const key = await withTenant(T, (tx) => narrowSearch(tx, T, q.q && q.q.length >= 2 ? searchPatterns(q.q) : null, q.tree === '1' ? ['customers', 'branches'] : ['customers']));
     const rows = await withTenant(T, (tx) => tx`
       SELECT c.code, c.name, c.trade_name, c.kind, c.status, c.vat, c.tax_office, c.category, c.source, c.payment_terms,
              c.email, c.phone, c.address_street, c.address_city, c.address_postal, c.address_region,
@@ -327,7 +329,7 @@ export default async function customerRoutes(app: FastifyInstance) {
     const s = req.session;
     const T = s.tenantId;
     const f = parseFilters(req.query as Record<string, unknown>, 'stores');
-    const key = q.q && q.q.length >= 2 ? searchPatterns(q.q) : null;
+    const key = await withTenant(T, (tx) => narrowSearch(tx, T, q.q && q.q.length >= 2 ? searchPatterns(q.q) : null, ['branches', 'customers']));
     const rows = await withTenant(T, (tx) => tx`
       SELECT c.code AS customer_code, c.name AS customer, b.name, b.trade_name, b.status, b.address, b.city, b.postal_code, b.region,
              b.phone, b.manager_name, (SELECT name FROM lookup_values WHERE id = b.geo_zone_id) AS geo_zone,
@@ -360,7 +362,7 @@ export default async function customerRoutes(app: FastifyInstance) {
   app.get('/customers/groups', async (req) => {
     const { q } = z.object({ q: z.string().trim().max(100).optional() }).parse(req.query);
     const T = req.session.tenantId;
-    const key = q && q.length >= 2 ? searchPatterns(q) : null;
+    const key = await withTenant(T, (tx) => narrowSearch(tx, T, q && q.length >= 2 ? searchPatterns(q) : null, ['customers']));
     return withTenant(T, (tx) => tx`
       SELECT id, name, code FROM customers
       WHERE tenant_id = ${T} AND kind = 'group' AND archived_at IS NULL ${key ? tx`AND (${likeAny(tx, 'search', key)})` : tx``}

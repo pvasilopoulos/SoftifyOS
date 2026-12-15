@@ -2,7 +2,7 @@
 // default view (user → role → organisation), live counts and audit of shared changes.
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
-import { likeAny, searchKey, searchPatterns, withTenant, type Tx } from '../db.js';
+import { likeAny, narrowSearch, searchKey, searchPatterns, withTenant, type Tx } from '../db.js';
 import { can, requireAuth, type Session } from '../auth.js';
 import { asQuery, filterSql, FILTER_KEYS, parseFilters } from '../filters.js';
 import { audit } from './settings.js';
@@ -40,7 +40,8 @@ const canEdit = (s: Session, v: { scope: string; owner_id: string | null }) =>
 /** Number of records a view shows (capped at 10.001 so huge lists stay fast). */
 async function countView(tx: Tx, s: Session, c: ViewConfig) {
   const T = s.tenantId;
-  const key = c.q && c.q.length >= 2 ? searchPatterns(c.q) : null;
+  const key = await narrowSearch(tx, T, c.q && c.q.length >= 2 ? searchPatterns(c.q) : null,
+    c.view === 'stores' ? ['branches', 'customers'] : c.view === 'tree' ? ['customers', 'branches'] : ['customers']);
   if (c.view === 'stores') {
     const f = parseFilters(asQuery(c.filters), 'stores');
     const [{ n }] = await tx`

@@ -337,3 +337,17 @@ describe('Colour rules (Settings → Indexes)', () => {
     assert.deepEqual(f.items.map((x: { id: string }) => x.id), [E.customerId]);
   });
 });
+
+// ====================================================================== Search: exact first, greeklish as fallback
+describe('Customer search', () => {
+  test('"hood" finds HOOD only; greeklish works when nothing matches exactly', async () => {
+    const names = ['HOOD ΕΠΕ', 'ΧΟΝΤΡΙΚΟ ΕΜΠΟΡΙΟ ΑΕ', 'ΠΕΡΙΟΔΙΚΑ ΑΘΗΝΩΝ', 'ΚΑΦΕ ΧΟΝΤΟΣ'];
+    for (const n of names) await E.sql`INSERT INTO customers (tenant_id, code, kind, name, status) VALUES (${E.tenantId}, ${'S-' + names.indexOf(n)}, 'company', ${n}, 'active')`;
+    const find = async (q: string) => ((await me.ok('GET', `/customers?limit=100&q=${encodeURIComponent(q)}`)).items as { name: string }[]).map((x) => x.name).filter((n) => names.includes(n)).sort();
+    assert.deepEqual(await find('hood'), ['HOOD ΕΠΕ']);
+    assert.deepEqual(await find('HOOD'), ['HOOD ΕΠΕ']);
+    assert.deepEqual(await find('xontos'), ['ΚΑΦΕ ΧΟΝΤΟΣ'], 'greeklish');
+    assert.deepEqual(await find('periodika'), ['ΠΕΡΙΟΔΙΚΑ ΑΘΗΝΩΝ'], 'greeklish');
+    assert.deepEqual(await find('Χοντ'), ['ΚΑΦΕ ΧΟΝΤΟΣ', 'ΧΟΝΤΡΙΚΟ ΕΜΠΟΡΙΟ ΑΕ'].sort(), 'Greek, anywhere');
+  });
+});

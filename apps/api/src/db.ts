@@ -62,8 +62,25 @@ export function phoneticKey(text: string, hAs: 'i' | 'x' = 'i') {
 
 /** LIKE patterns of a search: plain text, plus its phonetic forms (a Latin "h" may be η or χ). */
 export function searchPatterns(q: string) {
-  const esc = (s: string) => `%${s.replace(/[%_\\]/g, (c) => '\\' + c)}%`;
-  return [...new Set([searchKey(q), phoneticKey(q, 'i'), phoneticKey(q, 'x')].filter((x) => x.trim().length >= 2))].map(esc);
+  const esc = (s: string) => s.replace(/[%_\\]/g, (c) => '\\' + c);
+  const exact = searchKey(q);
+  // The text as typed matches anywhere; the greeklish (phonetic) forms only at the start of a word —
+  // otherwise "hood" → "xod" / "iod" would match inside Greek words ("ΧΟΝΤΡΙΚΟ" → "xodriko", "ΠΕΡΙΟΔΟΣ").
+  // The phonetic part of the search column always follows a space, so "% key%" is a word start.
+  const phonetic = [...new Set([phoneticKey(q, 'i'), phoneticKey(q, 'x')])].filter((x) => x !== exact && x.trim().length >= 2);
+  return [...(exact.trim().length >= 2 ? [`%${esc(exact)}%`] : []), ...phonetic.map((x) => `% ${esc(x)}%`)];
+}
+/**
+ * Exact first: when some record of these tables contains the text as typed, search for that only;
+ * the greeklish forms are used only when nothing matches exactly (so "hood" finds "HOOD", not "ΧΟΝΤΡΙΚΟ").
+ */
+export async function narrowSearch(tx: Tx, tenantId: string, patterns: string[] | null, tables: string[]) {
+  if (!patterns || patterns.length < 2 || patterns[0].startsWith('% ')) return patterns;   // [0] = exact (unless too short)
+  for (const t of tables) {
+    const [hit] = await tx`SELECT 1 FROM ${tx(t)} WHERE tenant_id = ${tenantId} AND search LIKE ${patterns[0]} LIMIT 1`;
+    if (hit) return [patterns[0]];
+  }
+  return patterns;
 }
 /** (col LIKE p1 OR col LIKE p2 …) — each branch can use the trigram index. */
 export function likeAny(tx: postgres.Sql | Tx, col: string, patterns: string[]) {
