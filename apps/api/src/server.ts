@@ -4,7 +4,7 @@ import { ZodError } from 'zod';
 import { env } from './env.js';
 import { sql } from './db.js';
 import { liveStats, startRealtime } from './realtime.js';
-import { captureError, health } from './monitor.js';
+import { captureError, health, heartbeat } from './monitor.js';
 import authRoutes from './routes/auth.js';
 import dataRoutes from './routes/data.js';
 import liveRoutes from './routes/live.js';
@@ -32,6 +32,7 @@ import aiUsageRoutes from './routes/ai-usage.js';
 import insightRoutes from './routes/insights.js';
 import colorRuleRoutes from './routes/color-rules.js';
 import mapRoutes from './routes/map.js';
+import { procInfo, procName } from './worker-tasks.js';
 
 const app = Fastify({
   logger: { level: env.isProd ? 'info' : 'warn' },
@@ -108,9 +109,14 @@ await app.register(async (api) => {
 await startRealtime();
 await app.listen({ port: env.port, host: env.host });
 console.log(`SoftifyOS API listening on http://${env.host}:${env.port}`);
+// Settings → Workers lists the API processes alive
+const beat = () => heartbeat(procName('api'), procInfo({ port: env.port }));
+void beat();
+setInterval(beat, 30_000).unref();
 
 const shutdown = async () => {
   await app.close();
+  await sql`DELETE FROM system_heartbeat WHERE name = ${procName('api')}`.catch(() => {});
   await sql.end({ timeout: 5 });
   process.exit(0);
 };

@@ -10,6 +10,7 @@ import type { CalendarPushJob, EmailJob, ErpJob, JobMap, NotifyJob, WebhookJob }
 import { pullDue, pushActivity } from './calendar.js';
 import { captureError, heartbeat } from './monitor.js';
 import { geocodeDue } from './geo.js';
+import { loadControl, procInfo, procName, RESTART_KEY, taskFinished, taskStarted, TASKS, type Control, type TaskKey } from './worker-tasks.js';
 import { spawn } from 'node:child_process';
 import { resolve } from 'node:path';
 
@@ -263,28 +264,72 @@ async function maintenance() {
 }
 
 let running = true;
-let lastReminder = 0, lastMaintenance = 0, lastDigest = 0, lastRules = 0, lastCalendar = 0, lastBeat = 0, lastInsights = 0, lastGeo = 0;
 process.on('unhandledRejection', (e) => { console.error('unhandledRejection', e); captureError('worker', e, { kind: 'unhandledRejection' }); });
 console.log(`SoftifyOS worker started (push ${pushEnabled ? 'on' : 'off'})`);
+
+// Periodic tasks (Settings → Workers: on / off, run now, last run, errors)
+const RUN: Record<Exclude<TaskKey, 'queue'>, () => Promise<unknown>> = {
+  reminders: () => scheduleReminders(),
+  // Map: coordinates for new / changed addresses (Google Geocoding, daily limit)
+  geocode: () => geocodeDue(),
+  calendar: async () => { await pullDue(); await enqueueDuePulls(); },
+  digest: async () => { await morningDigest(); await scheduledReports(); },
+  // Customers at risk (each organisation every 6 hours) and alerts for a stopped backup / ERP sync
+  insights: async () => {
+    const failed: string[] = [];
+    await computeRiskDue().catch((e) => { failed.push('risk'); return captureError('worker', e, { job: 'risk' }); });
+    await checkBackup().catch((e) => { failed.push('alert_backup'); return captureError('worker', e, { job: 'alert_backup' }); });
+    await checkErp().catch((e) => { failed.push('alert_erp'); return captureError('worker', e, { job: 'alert_erp' }); });
+    if (failed.length) throw new Error(`failed: ${failed.join(', ')}`);
+  },
+  no_contact_rules: () => runNoContactRules(sql),
+  maintenance: async () => { await maintenance(); await documentExpiry(); await reconcileDue().catch((e) => console.error('ai reconcile', e)); },
+};
+const STARTED_AT = Date.now();
+const lastRun = new Map<string, number>();
+const handled = new Map<string, number>();   // "run now" requests already done (by their time)
+let control = new Map<string, Control>();
+let lastControl = 0, lastBeat = 0;
+
+async function runTask(key: string, fn: () => Promise<unknown>) {
+  lastRun.set(key, Date.now());
+  const t0 = Date.now();
+  await taskStarted(key);
+  try {
+    const info = await fn();
+    await taskFinished(key, Date.now() - t0, true, info && typeof info === 'object' ? info : null);
+  } catch (e) {
+    console.error(`task ${key} failed`, e);
+    await captureError('worker', e, { task: key });
+    await taskFinished(key, Date.now() - t0, false, null, (e as Error).message);
+  }
+}
+
 while (running) {
   try {
     const now = Date.now();
-    if (now - lastReminder > 15_000) { await scheduleReminders(); lastReminder = now; }
-    if (now - lastMaintenance > 3_600_000) { await maintenance(); await documentExpiry(); await reconcileDue().catch((e) => console.error('ai reconcile', e)); lastMaintenance = now; }
-    if (now - lastDigest > 300_000) { await morningDigest(); await scheduledReports(); lastDigest = now; }
-    if (now - lastRules > 1_800_000) { await runNoContactRules(sql); lastRules = now; }
-    // Customers at risk (each organisation every 6 hours) and alerts for a stopped backup / ERP sync
-    if (now - lastInsights > 600_000) {
-      lastInsights = now;
-      await computeRiskDue().catch((e) => captureError('worker', e, { job: 'risk' }));
-      await checkBackup().catch((e) => captureError('worker', e, { job: 'alert_backup' }));
-      await checkErp().catch((e) => captureError('worker', e, { job: 'alert_erp' }));
+    if (now - lastControl > 5_000) {
+      control = await loadControl();
+      lastControl = now;
+      // "Restart worker": exit; PM2 starts it again (a request older than this process is already done)
+      const r = control.get(RESTART_KEY)?.run_requested_at;
+      if (r && r.getTime() > STARTED_AT) { console.log('restart requested from Settings → Workers'); await stop(); }
     }
-    if (now - lastCalendar > 60_000) { await pullDue(); await enqueueDuePulls(); lastCalendar = now; }
-    // Map: coordinates for new / changed addresses (Google Geocoding, daily limit)
-    if (now - lastGeo > 30_000) { lastGeo = now; await geocodeDue().catch((e) => captureError('worker', e, { job: 'geocode' })); }
-    if (now - lastBeat > 30_000) { await heartbeat('worker', { pid: process.pid }); lastBeat = now; }
-    const n = await processBatch();
+    if (now - lastBeat > 30_000) {
+      await heartbeat('worker', { pid: process.pid });
+      await heartbeat(procName('worker'), procInfo());
+      lastBeat = now;
+    }
+    for (const { key, every } of TASKS) {
+      if (key === 'queue') continue;
+      const c = control.get(key);
+      const req = c?.run_requested_at?.getTime();
+      const requested = !!req && handled.get(key) !== req;
+      if (requested) handled.set(key, req);
+      const due = now - (lastRun.get(key) ?? 0) >= every && c?.enabled !== false;
+      if (requested || due) await runTask(key, RUN[key]);
+    }
+    const n = control.get('queue')?.enabled === false ? 0 : await processBatch();
     if (n < BATCH) await new Promise((r) => setTimeout(r, 500));
   } catch (e) {
     console.error('worker loop error', e);
@@ -293,6 +338,11 @@ while (running) {
   }
 }
 
-const stop = async () => { running = false; await sql.end({ timeout: 5 }); process.exit(0); };
+async function stop() {
+  running = false;
+  await sql`DELETE FROM system_heartbeat WHERE name = ${procName('worker')}`.catch(() => {});   // a clean stop is not "stopped" in Settings → Workers
+  await sql.end({ timeout: 5 });
+  process.exit(0);
+}
 process.on('SIGINT', stop);
 process.on('SIGTERM', stop);

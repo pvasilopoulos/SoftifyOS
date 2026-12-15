@@ -444,3 +444,47 @@ describe('Map', () => {
     void none;
   });
 });
+
+// ====================================================================== Settings → Workers
+describe('Workers (Settings → Workers)', () => {
+  test('processes, tasks (run now, pause), waiting jobs (retry, delete)', async () => {
+    const get = () => me.ok('GET', '/system/workers');
+    // The worker reports itself and runs its periodic tasks
+    const w = await waitFor('worker process + first runs', async () => {
+      const x = await get();
+      return x.processes.some((p: { kind: string; alive: boolean }) => p.kind === 'worker' && p.alive)
+        && x.tasks.find((t: { key: string }) => t.key === 'reminders').runs > 0 ? x : null;
+    }, 60_000, 500);
+    assert.ok(w.processes.some((p: { kind: string }) => p.kind === 'api'));
+    assert.deepEqual(w.tasks.map((t: { key: string }) => t.key).slice(0, 3), ['queue', 'reminders', 'geocode']);
+    assert.equal(w.geocode.configured, false);
+
+    // Run now
+    const runs0 = w.tasks.find((t: { key: string }) => t.key === 'maintenance').runs as number;
+    await me.ok('POST', '/system/workers/tasks/maintenance', { run: true });
+    await waitFor('maintenance ran', async () => ((await get()).tasks.find((t: { key: string }) => t.key === 'maintenance').runs > runs0 ? true : null), 30_000, 500);
+
+    // Pause / resume
+    await me.ok('POST', '/system/workers/tasks/digest', { enabled: false });
+    assert.equal((await get()).tasks.find((t: { key: string }) => t.key === 'digest').enabled, false);
+    await me.ok('POST', '/system/workers/tasks/digest', { enabled: true });
+    assert.equal((await me.call('POST', '/system/workers/tasks/unknown', { run: true })).status, 400);
+
+    // Waiting jobs: listed without payloads, retried now, deleted
+    await E.sql`INSERT INTO jobs (kind, payload, run_at) SELECT 'e2e_probe', '{"secret":"x"}', now() + interval '1 day' FROM generate_series(1, 3)`;
+    let q = (await get()).queue.find((k: { kind: string }) => k.kind === 'e2e_probe');
+    assert.equal(q.scheduled, 3);
+    const jobs = await me.ok('GET', '/system/workers/jobs?kind=e2e_probe');
+    assert.equal(jobs.length, 3);
+    assert.ok(!('payload' in jobs[0]));
+    // (the worker does not know this kind: pause the queue so it does not pick them up meanwhile)
+    await me.ok('POST', '/system/workers/tasks/queue', { enabled: false });
+    await sleep(6000);
+    assert.equal((await me.ok('POST', '/system/workers/jobs/retry', { id: jobs[0].id })).count, 1);
+    q = (await get()).queue.find((k: { kind: string }) => k.kind === 'e2e_probe');
+    assert.deepEqual([q.ready, q.scheduled], [1, 2]);
+    assert.equal((await me.ok('POST', '/system/workers/jobs/delete', { kind: 'e2e_probe' })).count, 3);
+    await me.ok('POST', '/system/workers/tasks/queue', { enabled: true });
+    assert.equal((await me.call('POST', '/system/workers/jobs/delete', {})).status, 400);
+  });
+});

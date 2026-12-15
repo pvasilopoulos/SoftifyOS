@@ -4,7 +4,7 @@ import { Suspense, useEffect, useState, type ComponentType } from 'react';
 import clsx from 'clsx';
 import { useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import { ArrowLeft, Search, X, Building2, SlidersHorizontal, Sparkles, FolderOpen, ChevronRight, Contact, FileText, LayoutList, Palette, History, Landmark, ListChecks, Package, Plug, ShieldCheck, UserRound, Users, Bot, Mail, CreditCard, Activity, Archive, ArrowDownUp } from 'lucide-react';
+import { ArrowLeft, Search, X, Building2, SlidersHorizontal, Sparkles, FolderOpen, ChevronRight, Contact, FileText, LayoutList, Palette, History, Landmark, ListChecks, Package, Plug, ShieldCheck, UserRound, Users, Bot, Mail, CreditCard, Activity, Archive, ArrowDownUp, Cpu } from 'lucide-react';
 import { Link, useRouter } from '@/i18n/navigation';
 import { IconButton } from '@/components/ui';
 import {
@@ -20,6 +20,7 @@ import { EmailSettingsSection } from '@/components/email-settings';
 import { BillingSection } from '@/components/billing';
 import { ErpSettingsSection } from '@/components/erp-settings';
 import { BackupsSection, SystemHealthSection } from '@/components/system-settings';
+import { WorkersSection } from '@/components/workers-settings';
 import { useMe } from '@/components/app-shell';
 import { CustomersSettingsSection, IndexesSettingsSection, IntegrationsSection } from '@/components/settings-sections-2';
 
@@ -47,6 +48,7 @@ const SECTIONS: { key: string; icon: typeof Users; Component: ComponentType; pla
   { key: 'audit', icon: History, Component: AuditSection },
   // Installation-wide: platform administrators only
   { key: 'system', icon: Activity, Component: SystemHealthSection, platform: true },
+  { key: 'workers', icon: Cpu, Component: WorkersSection, platform: true },
   { key: 'backups', icon: Archive, Component: BackupsSection, platform: true },
 ];
 

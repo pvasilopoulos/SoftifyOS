@@ -12,6 +12,7 @@ import { requireAuth, type Session } from '../auth.js';
 import { env } from '../env.js';
 import { health } from '../monitor.js';
 import { liveStats } from '../realtime.js';
+import { RESTART_KEY, TASK_KEYS, TASKS } from '../worker-tasks.js';
 
 const START = Date.now();
 const adminCache = new Map<string, { at: number; ok: boolean }>();
@@ -206,6 +207,93 @@ export default async function systemRoutes(app: FastifyInstance) {
       await rm(join(env.backupDir, name), { recursive: true, force: true });
       await auditPlatform(req.session, 'system.backup_delete', { name });
       return { ok: true };
+    });
+
+    // ---------------------------------------------------------------- workers (Settings → Workers)
+    // Processes alive, the worker's periodic tasks (on / off, run now), the job queue and map geocoding.
+    r.get('/system/workers', async () => {
+      // Processes that stopped beating more than a day ago are forgotten
+      await sql`DELETE FROM system_heartbeat WHERE name LIKE 'proc:%' AND beat_at < now() - interval '1 day'`;
+      const procs = await sql`SELECT name, info, extract(epoch FROM now() - beat_at)::int AS age_s FROM system_heartbeat WHERE name LIKE 'proc:%' AND beat_at > now() - interval '1 hour' ORDER BY name`;
+      const rows = new Map((await sql`SELECT * FROM worker_tasks`).map((x) => [x.key as string, x]));
+      const tasks = TASKS.map(({ key, every }) => {
+        const x = rows.get(key);
+        return {
+          key, every_s: every / 1000, enabled: x?.enabled ?? true, run_requested_at: x?.run_requested_at ?? null,
+          last_started_at: x?.last_started_at ?? null, last_finished_at: x?.last_finished_at ?? null, last_ms: x?.last_ms ?? null,
+          last_ok: x?.last_ok ?? null, last_error: x?.last_error ?? null, last_info: x?.last_info ?? null,
+          runs: Number(x?.runs ?? 0), failures: Number(x?.failures ?? 0),
+          running: !!x?.last_started_at && (!x.last_finished_at || x.last_started_at > x.last_finished_at),
+        };
+      });
+      const queue = await sql`
+        SELECT kind,
+               count(*) FILTER (WHERE locked_at IS NULL AND run_at <= now())::int AS ready,
+               count(*) FILTER (WHERE locked_at IS NULL AND run_at > now())::int AS scheduled,
+               count(*) FILTER (WHERE locked_at IS NOT NULL)::int AS running,
+               count(*) FILTER (WHERE attempts > 0 AND locked_at IS NULL)::int AS retrying,
+               coalesce(extract(epoch FROM now() - min(run_at) FILTER (WHERE locked_at IS NULL AND run_at <= now()))::int, 0) AS oldest_s,
+               max(last_error) AS last_error
+        FROM jobs GROUP BY kind ORDER BY kind`;
+      const [geo] = await sql`
+        SELECT (SELECT count(*)::int FROM geocode_cache WHERE created_at >= date_trunc('day', now())) AS used_today,
+               (SELECT count(*)::int FROM customers WHERE geo_want IS NOT NULL AND geo_addr IS DISTINCT FROM geo_want) AS pending_customers,
+               (SELECT count(*)::int FROM branches WHERE geo_want IS NOT NULL AND geo_addr IS DISTINCT FROM geo_want) AS pending_stores`;
+      return {
+        processes: procs.map((p) => {
+          const [, kind] = String(p.name).split(':');
+          return { name: p.name, kind, ...(p.info ?? {}), age_s: p.age_s, alive: p.age_s < 120 };
+        }),
+        tasks, queue,
+        restart_requested_at: rows.get(RESTART_KEY)?.run_requested_at ?? null,
+        geocode: { configured: !!env.maps.serverKey, limit: env.maps.dailyLimit, ...geo },
+      };
+    });
+
+    // A task: switch on / off, or run it now (the worker picks it up within ~5 seconds)
+    r.post('/system/workers/tasks/:key', async (req) => {
+      const { key } = z.object({ key: z.enum(TASK_KEYS) }).parse(req.params);
+      const b = z.object({ enabled: z.boolean().optional(), run: z.literal(true).optional() }).parse(req.body);
+      await sql`INSERT INTO worker_tasks (key, enabled, run_requested_at, updated_by, updated_at)
+                VALUES (${key}, ${b.enabled ?? true}, ${b.run ? sql`now()` : null}, ${req.session.userId}, now())
+                ON CONFLICT (key) DO UPDATE SET
+                  enabled = coalesce(${b.enabled ?? null}::boolean, worker_tasks.enabled),
+                  run_requested_at = CASE WHEN ${!!b.run} THEN now() ELSE worker_tasks.run_requested_at END,
+                  updated_by = EXCLUDED.updated_by, updated_at = now()`;
+      await auditPlatform(req.session, 'system.worker_task', { key, ...b });
+      return { ok: true };
+    });
+
+    // Restart the worker processes: they exit and PM2 starts them again
+    r.post('/system/workers/restart', async (req) => {
+      await sql`INSERT INTO worker_tasks (key, run_requested_at, updated_by, updated_at) VALUES (${RESTART_KEY}, now(), ${req.session.userId}, now())
+                ON CONFLICT (key) DO UPDATE SET run_requested_at = now(), updated_by = EXCLUDED.updated_by, updated_at = now()`;
+      await auditPlatform(req.session, 'system.worker_restart', {});
+      return { ok: true };
+    });
+
+    // Jobs of one kind (no payloads: they can hold personal data)
+    const jobKind = z.string().regex(/^[a-z0-9_]{2,40}$/);
+    r.get('/system/workers/jobs', async (req) => {
+      const { kind } = z.object({ kind: jobKind }).parse(req.query);
+      return sql`SELECT id, run_at, attempts, last_error, locked_at, created_at FROM jobs WHERE kind = ${kind} ORDER BY run_at LIMIT 50`;
+    });
+
+    // Retry now / delete waiting jobs (of a kind, or one); jobs being processed are left alone
+    const jobTarget = z.object({ kind: jobKind.optional(), id: z.coerce.number().int().positive().optional() })
+      .refine((x) => !!x.kind !== !!x.id, { message: 'kind or id' });
+    const targetSql = (b: z.infer<typeof jobTarget>) => (b.id ? sql`id = ${b.id}` : sql`kind = ${b.kind!}`);
+    r.post('/system/workers/jobs/retry', async (req) => {
+      const b = jobTarget.parse(req.body);
+      const rows = await sql`UPDATE jobs SET run_at = now() WHERE ${targetSql(b)} AND locked_at IS NULL RETURNING id`;
+      await auditPlatform(req.session, 'system.jobs_retry', { ...b, count: rows.length });
+      return { count: rows.length };
+    });
+    r.post('/system/workers/jobs/delete', async (req) => {
+      const b = jobTarget.parse(req.body);
+      const rows = await sql`DELETE FROM jobs WHERE ${targetSql(b)} AND locked_at IS NULL RETURNING id`;
+      await auditPlatform(req.session, 'system.jobs_delete', { ...b, count: rows.length });
+      return { count: rows.length };
     });
   });
 }
