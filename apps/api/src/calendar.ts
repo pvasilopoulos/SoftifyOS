@@ -148,13 +148,15 @@ async function call(c: Conn, method: string, url: string, body?: unknown, header
 // ------------------------------------------------------------------ push (activity → external event)
 type Act = {
   id: string; subject: string; body: string | null; location: string | null; due_at: Date; duration_min: number; all_day: boolean;
-  status: string; customer_name: string | null; type_name: string | null; tz: string;
+  remind_before_min?: number | null; status: string; customer_name: string | null; type_name: string | null; tz: string;
 };
 
 const ymd = (d: Date, tz: string) => new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
 const nextDay = (s: string) => { const d = new Date(`${s}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + 1); return d.toISOString().slice(0, 10); };
 
-function eventBody(p: Provider, a: Act) {
+/** The external event for an activity (exported for tests). The reminder follows «Reminder before»: none = no reminder. */
+export function eventBody(p: Provider, a: Act) {
+  const remind = a.status === 'done' || a.remind_before_min == null ? null : Math.max(0, a.remind_before_min);
   const title = `${a.status === 'done' ? '✓ ' : ''}${a.type_name ? `${a.type_name}: ` : ''}${a.subject}${a.customer_name ? ` · ${a.customer_name}` : ''}`.slice(0, 250);
   const link = `${env.appUrl.replace(/\/$/, '')}/el/crm?activity=${a.id}`;
   const text = `${a.body ? `${a.body}\n\n` : ''}SoftifyOS: ${link}`;
@@ -167,6 +169,7 @@ function eventBody(p: Provider, a: Act) {
       end: a.all_day ? { date: nextDay(ymd(start, a.tz)) } : { dateTime: end.toISOString() },
       extendedProperties: { private: { softify_activity: a.id } },
       source: { title: 'SoftifyOS', url: link },
+      reminders: { useDefault: false, overrides: remind == null ? [] : [{ method: 'popup', minutes: Math.min(remind, 40320) }] },
     };
   }
   return {
@@ -176,6 +179,8 @@ function eventBody(p: Provider, a: Act) {
     start: a.all_day ? { dateTime: `${ymd(start, a.tz)}T00:00:00`, timeZone: a.tz } : { dateTime: start.toISOString().replace('Z', ''), timeZone: 'UTC' },
     end: a.all_day ? { dateTime: `${nextDay(ymd(start, a.tz))}T00:00:00`, timeZone: a.tz } : { dateTime: end.toISOString().replace('Z', ''), timeZone: 'UTC' },
     showAs: a.status === 'done' ? 'free' : 'busy',
+    isReminderOn: remind != null,
+    ...(remind != null ? { reminderMinutesBeforeStart: remind } : {}),
   };
 }
 
@@ -191,7 +196,7 @@ async function deleteExternal(c: Conn, externalId: string) {
 /** Brings the external calendars in line with one activity (created, changed, re-assigned, cancelled or deleted). */
 export async function pushActivity(tenantId: string, activityId: string) {
   const [a] = await sql<Act[]>`
-    SELECT a.id, a.subject, a.body, a.location, a.due_at, a.duration_min, a.all_day, a.status, a.owner_id,
+    SELECT a.id, a.subject, a.body, a.location, a.due_at, a.duration_min, a.all_day, a.remind_before_min, a.status, a.owner_id,
            c.name AS customer_name, ty.name AS type_name, coalesce(t.timezone, 'Europe/Athens') AS tz
     FROM crm_activities a JOIN tenants t ON t.id = a.tenant_id
     LEFT JOIN customers c ON c.id = a.customer_id LEFT JOIN crm_activity_types ty ON ty.tenant_id = a.tenant_id AND ty.key = a.type
