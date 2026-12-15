@@ -89,7 +89,7 @@ sudo -u softify -H bash -c 'cd /opt/softifyos && npm run tenant:create -- \
 
 1. Βεβαιώσου ότι το **Mail** είναι ενεργό για το `softify.gr` (Plesk → Mail Settings).
 2. Ενεργοποίησε **SPF** και **DKIM** (Mail Settings → DKIM spam protection), ώστε τα email να μην πηγαίνουν στα spam.
-3. Για άλλον αποστολέα, άλλαξε το `SMTP_FROM` στο `/opt/softifyos/.env` και τρέξε `sudo -u softify pm2 reload all --update-env`.
+3. Για άλλον αποστολέα, άλλαξε το `SMTP_FROM` στο `.env` (File Manager → app.softify.gr → `.env`) και τρέξε το `deploy.sh` (ενότητα ΣΤ).
 
 Κάθε οργανισμός μπορεί επίσης να βάλει **δικό του SMTP** (Microsoft 365, Gmail, δικό του Plesk) από **Ρυθμίσεις → Email**, ώστε οι προσφορές να φεύγουν από το δικό του domain. Εκεί ορίζει και πρότυπα, υπογραφή και καταγραφή ανοίγματος. Ο κωδικός αποθηκεύεται κρυπτογραφημένος.
 
@@ -263,17 +263,20 @@ D=/var/www/vhosts/softify.gr/softify-install; cd /opt/softifyos && sudo -u softi
 ```
 
 ### ΣΤ · Αλλαγές στο `.env`
-Για παράδειγμα `PLATFORM_ADMINS`, Stripe ή `ALERT_EMAIL`.
+Για παράδειγμα Google Maps keys, `PLATFORM_ADMINS`, Stripe ή `ALERT_EMAIL`.
 
-1. Αντιγραφή για επεξεργασία:
+Το `.env` το βλέπεις και το αλλάζεις στο **File Manager → app.softify.gr → `.env`**. Το `deploy.sh` το αντιγράφει
+κάθε φορά στο `/opt/softifyos/.env`, απ' όπου το διαβάζει η εφαρμογή (το προηγούμενο κρατιέται ως `.env.previous`).
+Την πρώτη φορά που τρέχει, το `deploy.sh` βάζει εκεί αντίγραφο του τρέχοντος `.env`.
+
+1. Άνοιξε το `app.softify.gr/.env` στον File Manager, κάνε την αλλαγή και αποθήκευσε.
+2. Τρέξε το deploy ώστε να το διαβάσει η εφαρμογή:
 ```bash
-D=/var/www/vhosts/softify.gr/softify-install; cp /opt/softifyos/.env $D/env.txt && chown --reference=$D $D/env.txt && chmod 600 $D/env.txt
+bash /opt/softifyos/deploy/deploy.sh
 ```
-2. Επεξεργάσου το `env.txt` στον File Manager και αποθήκευσέ το.
-3. Επιστροφή και επανεκκίνηση. Η εντολή σβήνει και το `env.txt`, που περιέχει όλους τους κωδικούς:
-```bash
-D=/var/www/vhosts/softify.gr/softify-install; install -o softify -g softify -m 600 $D/env.txt /opt/softifyos/.env && rm -f $D/env.txt && sudo -u softify -H pm2 reload all --update-env
-```
+
+> Το nginx δεν σερβίρει ποτέ αρχεία που ξεκινούν με τελεία (κανόνας στην αρχή του `nginx-additional-directives.conf`).
+> Έλεγχος: το https://app.softify.gr/.env πρέπει να δίνει **404**.
 
 ### Ζ · Ενημέρωση σε νέα έκδοση
 1. Στον υπολογιστή σου: `npm run release`.
