@@ -28,6 +28,7 @@ import { DocumentsPanel } from '@/components/documents-ui';
 import { TasksPanel } from '@/components/task-ui';
 import { CustomerActions } from '@/components/customer-actions';
 import { CustomerInsightsCard } from '@/components/customer-insights';
+import { mailto } from '@/lib/emails';
 
 type Tab = 'overview' | 'subsidiaries' | 'branches' | 'offers' | 'actions' | 'activity' | 'tasks' | 'documents';
 type TabsPrefs = { tabs: { effective: { key: Tab; hidden: boolean }[] } };
@@ -155,7 +156,7 @@ export default function CustomerPage({ params }: { params: Promise<{ id: string 
       {/* Quick actions */}
       <div className="grid grid-cols-4 gap-2">
         <QuickAction icon={Phone} label={t('call')} href={phone ? `tel:${phone.replace(/\s/g, '')}` : undefined} onClick={() => setDialog({ kind: 'activity', preset: { type: 'call', status: 'done', customer_id: c.id, customer_name: c.name } })} />
-        <QuickAction icon={Mail} label={t('email')} href={email ? `mailto:${email}` : undefined} onClick={() => setDialog({ kind: 'activity', preset: { type: 'email', status: 'done', customer_id: c.id, customer_name: c.name } })} />
+        <QuickAction icon={Mail} label={t('email')} href={email ? mailto(email) : undefined} onClick={() => setDialog({ kind: 'activity', preset: { type: 'email', status: 'done', customer_id: c.id, customer_name: c.name } })} />
         <QuickAction icon={CalendarDays} label={t('meeting')} onClick={() => setDialog({ kind: 'activity', preset: { type: 'meeting', status: 'planned', customer_id: c.id, customer_name: c.name } })} />
         <QuickAction icon={NotebookPen} label={t('kindNote')} onClick={() => setDialog({ kind: 'activity', preset: { type: 'note', status: 'done', customer_id: c.id, customer_name: c.name } })} />
       </div>
@@ -205,7 +206,7 @@ export default function CustomerPage({ params }: { params: Promise<{ id: string 
                     <div className="flex items-center gap-1.5 font-semibold">{p.full_name}{p.is_primary && <Star size={14} className="fill-warning text-warning" />}</div>
                     <div className="truncate text-sm text-muted">{[p.role_title, p.email].filter(Boolean).join(' · ')}</div>
                   </button>
-                  {p.email && <a href={`mailto:${p.email}`} aria-label="email" className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-primary-soft text-primary"><Mail size={16} /></a>}
+                  {p.email && <a href={mailto(p.email)} aria-label="email" className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-primary-soft text-primary"><Mail size={16} /></a>}
                   {(p.mobile || p.phone) && <a href={`tel:${(p.mobile || p.phone)!.replace(/s/g, '')}`} aria-label="call" className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-success-soft text-success"><Phone size={16} /></a>}
                 </div>
               ))}

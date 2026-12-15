@@ -12,6 +12,7 @@ import { IconButton, Segmented } from './ui';
 import { LookupSelect, NameSelect } from './lookup-select';
 import { FormFields, FormLoading, scrollToError, useFormDefaults, type RendererEntry } from './form-engine';
 import { useMe } from './app-shell';
+import { validEmails } from '@/lib/emails';
 
 export type CustomerFormValues = {
   kind: 'group' | 'company'; code: string; geo_zone_id: string | null; name: string; trade_name: string; vat: string; tax_office: string; gemi: string; activity: string;
@@ -124,7 +125,7 @@ export function CustomerForm({ customerId, initial }: { customerId?: string; ini
     if (v.name.trim().length < 2) errs.name = t('required');
     if (v.code.trim() && !/^[\p{L}\p{N}._/-]+$/u.test(v.code.trim())) errs.code = t('codeInvalid');
     if (!afmOk) errs.vat = t('afmInvalid');
-    if (v.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v.email)) errs.email = t('invalidEmail');
+    if (v.email && !validEmails(v.email)) errs.email = t('invalidEmail');
     setErrors(errs);
     if (Object.keys(errs).length) { scrollToError(); return; }
     save.mutate();
@@ -170,7 +171,7 @@ export function CustomerForm({ customerId, initial }: { customerId?: string; ini
       <ParentPicker value={v.parent_id ? { id: v.parent_id, name: v.parent_name ?? '' } : null} exclude={customerId} disabled={c.readonly}
         onChange={(p) => setV((x) => ({ ...x, parent_id: p?.id ?? null, parent_name: p?.name ?? null }))} />
     ),
-    email: (c) => <input id={c.id} type="email" className={c.className} placeholder={c.placeholder} value={v.email} aria-invalid={c.invalid} onChange={(e) => set('email', e.target.value)} />,
+    email: (c) => <input id={c.id} type="text" inputMode="email" autoCapitalize="off" autoCorrect="off" spellCheck={false} className={c.className} placeholder={c.placeholder} value={v.email} aria-invalid={c.invalid} onChange={(e) => set('email', e.target.value)} />,
     website: (c) => <input id={c.id} className={c.className} placeholder={c.placeholder || 'https://'} value={v.website} onChange={(e) => set('website', e.target.value)} />,
     phone: (c) => <input id={c.id} type="tel" className={c.className} placeholder={c.placeholder} value={v.phone} onChange={(e) => set('phone', e.target.value)} />,
     mobile: (c) => <input id={c.id} type="tel" className={c.className} placeholder={c.placeholder} value={v.mobile} onChange={(e) => set('mobile', e.target.value)} />,

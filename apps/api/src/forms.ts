@@ -1,6 +1,7 @@
 // Module Forms: field catalogue per form, layered configuration (organisation → role → user),
 // conditional rules, and server-side enforcement (hidden / read-only / required / defaults / validation / options).
 import { z } from 'zod';
+import { optEmails } from './email-list.js';
 import type { Tx } from './db.js';
 
 export type L10n = { el?: string; en?: string };
@@ -501,7 +502,7 @@ function coerceCustom(fl: EffField, v: unknown): { ok: boolean; value: unknown }
       return arr.every((x) => fl.choices?.some((c) => c.value === x)) ? { ok: true, value: arr.length ? arr : null } : { ok: false, value: null };
     }
     case 'select': return fl.choices?.some((c) => c.value === String(v)) ? { ok: true, value: String(v) } : { ok: false, value: null };
-    case 'email': return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(v).trim()) ? { ok: true, value: String(v).trim() } : { ok: false, value: null };
+    case 'email': { const r = optEmails(1000).safeParse(String(v)); return r.success ? { ok: true, value: r.data } : { ok: false, value: null }; }
     default: return { ok: true, value: String(v).slice(0, 10_000) };
   }
 }

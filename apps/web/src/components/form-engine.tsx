@@ -194,7 +194,7 @@ export function GenericInput({ ctx, value, onChange }: { ctx: RenderCtx; value: 
     case 'textarea': return <textarea rows={3} {...common} value={s} onChange={(e) => onChange(e.target.value)} />;
     case 'number': return <input type="number" step="any" {...common} className={clsx(ctx.className, 'tabular')} value={s} onChange={(e) => onChange(e.target.value === '' ? null : e.target.value)} />;
     case 'date': return <input type="date" {...common} value={s.slice(0, 10)} onChange={(e) => onChange(e.target.value || null)} />;
-    case 'email': return <input type="email" {...common} value={s} onChange={(e) => onChange(e.target.value)} />;
+    case 'email': return <input type="text" inputMode="email" autoCapitalize="off" {...common} value={s} onChange={(e) => onChange(e.target.value)} />;
     case 'url': return <input type="url" {...common} placeholder={ctx.placeholder || 'https://'} value={s} onChange={(e) => onChange(e.target.value)} />;
     case 'phone': return <input type="tel" {...common} value={s} onChange={(e) => onChange(e.target.value)} />;
     case 'bool': return (

@@ -1,5 +1,6 @@
 // Module Forms on the client: the effective configuration of a form, conditions, defaults and checks.
 // The same rules are enforced by the API; this side only drives the UI.
+import { validEmails } from './emails';
 import { useQuery } from '@tanstack/react-query';
 import { api } from './api';
 
@@ -128,7 +129,7 @@ export function validateForm(eff: Effective, values: Record<string, unknown>) {
       if ((f.minLength !== null && v.trim().length < f.minLength) || (f.maxLength !== null && v.trim().length > f.maxLength)) { errors[f.key] = 'length'; continue; }
       if (f.pattern) { try { if (!new RegExp(f.pattern, 'u').test(v.trim())) { errors[f.key] = 'pattern'; continue; } } catch { /* invalid pattern: ignore */ } }
     }
-    if (f.type === 'email' && typeof v === 'string' && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v.trim())) errors[f.key] = 'invalid';
+    if (f.type === 'email' && typeof v === 'string' && !validEmails(v)) errors[f.key] = 'invalid';
   }
   return errors;
 }

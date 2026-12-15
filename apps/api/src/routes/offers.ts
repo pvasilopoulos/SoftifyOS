@@ -2,6 +2,7 @@
 import type { FastifyInstance } from 'fastify';
 import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
+import { mailList, optEmails } from '../email-list.js';
 import { decodeCursor, encodeCursor, searchKey, sql, withTenant, type Tx } from '../db.js';
 import { APPROVAL_LEVEL, can, COOKIE, requireAuth, type Session } from '../auth.js';
 import { publish } from '../realtime.js';
@@ -452,8 +453,8 @@ export default async function offerRoutes(app: FastifyInstance) {
     r.post('/offers/:id/send', async (req, reply) => {
       const { id } = z.object({ id: z.string().uuid() }).parse(req.params);
       const b = z.object({
-        email: z.string().trim().email().max(320).nullish(),
-        cc: z.string().trim().email().max(320).nullish(),
+        email: optEmails(1000),   // one or more addresses (a; b)
+        cc: optEmails(1000),
         subject: z.string().trim().max(300).nullish(),
         message: z.string().max(5000).nullish(),     // the email text (edited in the dialog); template if empty
         template: z.enum(TEMPLATE_KEYS).default('offer_send'),
@@ -493,9 +494,9 @@ export default async function offerRoutes(app: FastifyInstance) {
             pixelUrl: track ? appUrl(`/api/public/e/${track}.gif`) : null,
           });
           const replyTo = d.settings.reply_to_owner ? (d.owner_email ?? d.sender_email) : (d.settings.reply_to ?? null);
-          const bcc = [b.cc, d.settings.bcc_sender ? d.sender_email : null].filter(Boolean).join(', ') || null;
+          const bcc = [b.cc && mailList(b.cc), d.settings.bcc_sender ? d.sender_email : null].filter(Boolean).join(', ') || null;
           await enqueue('email', {
-            to: b.email, subject, text: body.includes(url) ? body : `${body}\n\n${label}: ${url}`, html,
+            to: mailList(b.email), subject, text: body.includes(url) ? body : `${body}\n\n${label}: ${url}`, html,
             tenantId: s.tenantId, messageId: m.id as string, fromName: d.settings.from_name || d.brand, replyTo, bcc,
           }, tx);
         }

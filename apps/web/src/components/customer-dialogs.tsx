@@ -217,9 +217,9 @@ export function ContactDialog({ customerId, contact, onClose }: { customerId: st
   const { v, setV } = f;
   const { run, busy, error } = useSave(customerId, onClose, f.setErrors);
   const txt = (k: 'full_name' | 'role_title' | 'email' | 'phone' | 'mobile' | 'notes', type = 'text') => (c: Parameters<Exclude<RendererEntry, { render: unknown }>>[0]) =>
-    <input id={c.id} type={type} autoFocus={k === 'full_name'} className={c.className} placeholder={c.placeholder} aria-invalid={c.invalid} value={v[k]} onChange={(e) => setV((x) => ({ ...x, [k]: e.target.value }))} />;
+    <input id={c.id} type={type} inputMode={k === 'email' ? 'email' : undefined} autoCapitalize={k === 'email' ? 'off' : undefined} autoFocus={k === 'full_name'} className={c.className} placeholder={c.placeholder} aria-invalid={c.invalid} value={v[k]} onChange={(e) => setV((x) => ({ ...x, [k]: e.target.value }))} />;
   const renderers: Record<string, RendererEntry> = {
-    full_name: txt('full_name'), role_title: txt('role_title'), email: txt('email', 'email'), phone: txt('phone', 'tel'), mobile: txt('mobile', 'tel'), notes: txt('notes'),
+    full_name: txt('full_name'), role_title: txt('role_title'), email: txt('email'), phone: txt('phone', 'tel'), mobile: txt('mobile', 'tel'), notes: txt('notes'),
     is_primary: { bare: true, render: (c) => (
       <label className="flex min-h-[44px] items-center gap-2 text-sm">
         <input id={c.id} type="checkbox" className="h-4 w-4 accent-[var(--primary)]" checked={v.is_primary} onChange={(e) => setV({ ...v, is_primary: e.target.checked })} />

@@ -2,6 +2,7 @@
 // branches & spaces, contacts, activity log, VAT validation and duplicate check.
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
+import { optEmails } from '../email-list.js';
 import { decodeCursor, encodeCursor, likeAny, searchKey, searchPatterns, withTenant, type Tx } from '../db.js';
 import { can, requireAuth, type Session } from '../auth.js';
 import { publish } from '../realtime.js';
@@ -51,7 +52,7 @@ const customerSchema = z.object({
   source: opt(60),
   parent_id: z.string().uuid().nullish().transform((v) => v ?? null),
   account_manager_id: z.string().uuid().nullish().transform((v) => v ?? null),
-  email: z.string().trim().email().max(200).nullish().or(z.literal('')).transform((v) => (v ? v : null)),
+  email: optEmails(),
   phone: opt(40),
   mobile: opt(40),
   website: opt(200),
@@ -789,7 +790,7 @@ export default async function customerRoutes(app: FastifyInstance) {
   // ---- Contacts ----
   const contactSchema = z.object({
     full_name: z.string().trim().min(2).max(120), role_title: opt(120),
-    email: z.string().trim().email().max(200).nullish().or(z.literal('')).transform((v) => (v ? v : null)),
+    email: optEmails(),
     phone: opt(40), mobile: opt(40), is_primary: z.boolean().default(false), notes: opt(2000),
     custom: customSchema,
   });

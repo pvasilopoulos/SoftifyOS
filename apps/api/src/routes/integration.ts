@@ -8,6 +8,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { BlockList, isIP } from 'node:net';
 import { z, ZodError } from 'zod';
+import { optEmails } from '../email-list.js';
 import { decodeCursor, encodeCursor, sql, withTenant, type Tx } from '../db.js';
 import { planBlocks } from '../billing.js';
 import { isValidAfm } from './customers.js';
@@ -181,7 +182,7 @@ const customerIn = z.object({
   source: str(60),
   parent_external_id: ext.nullable().optional(),
   account_manager_email: z.string().trim().toLowerCase().email().nullable().optional(),
-  email: z.string().trim().email().max(200).nullable().optional(),
+  email: optEmails(),
   phone: str(40), mobile: str(40), website: str(200),
   address: z.object({ street: str(200), city: str(100), postal: str(20), region: str(100), country: z.string().trim().length(2).optional() }).optional(),
   geo_zone: str(80),

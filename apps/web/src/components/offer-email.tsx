@@ -76,11 +76,11 @@ export function SendDialog({ offerId, reminder, onClose, onSent, onLink }: {
               <span className="mb-1 flex items-center justify-between text-muted">{te('to')}
                 {!showCc && <button type="button" onClick={() => setShowCc(true)} className="text-xs font-medium text-primary">+ Cc</button>}
               </span>
-              <input type="email" required value={form.to} onChange={(e) => setForm({ ...form, to: e.target.value })} placeholder={t('customerEmail')} className={field} />
+              <input type="text" inputMode="email" autoCapitalize="off" required value={form.to} onChange={(e) => setForm({ ...form, to: e.target.value })} placeholder={t('customerEmail')} className={field} />
             </label>
             {showCc && (
               <label className="block text-sm"><span className="mb-1 block text-muted">Cc</span>
-                <input type="email" value={form.cc} onChange={(e) => setForm({ ...form, cc: e.target.value })} className={field} />
+                <input type="text" inputMode="email" autoCapitalize="off" value={form.cc} onChange={(e) => setForm({ ...form, cc: e.target.value })} className={field} />
               </label>
             )}
             <label className="block text-sm"><span className="mb-1 block text-muted">{te('subject')}</span>

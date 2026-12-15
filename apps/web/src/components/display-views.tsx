@@ -10,6 +10,7 @@ import { Activity, CalendarRange, Globe2, LayoutGrid, Map, MapPin, Phone, Receip
 import { money } from '@/lib/format';
 import type { Effective } from '@/lib/forms';
 import { DisplayRows, DisplaySection, useValues, type DValues, type Surface } from './display';
+import { mailto } from '@/lib/emails';
 
 type Any = Record<string, unknown>;
 const str = (v: unknown) => (v === null || v === undefined || v === '' ? null : String(v));
@@ -132,7 +133,7 @@ export function useCustomerCardValues(c: Any, extra: { primary?: string | null; 
     region: str(c.address_region) ? { value: str(c.address_region) } : null,
     geo_zone: str(c.geo_zone_name) ? { value: str(c.geo_zone_name) } : null,
     tags: (c.tags as string[] | undefined)?.length ? { value: (c.tags as string[]).map((x) => `#${x}`).join(' ') } : null,
-    email: str(c.email) ? { value: link(`mailto:${c.email}`, String(c.email)), icon: Mail } : null,
+    email: str(c.email) ? { value: link(mailto(String(c.email)), String(c.email)), icon: Mail } : null,
     phone: str(c.phone) ? { value: link(`tel:${c.phone}`, String(c.phone)), icon: Phone } : null,
     mobile: str(c.mobile) ? { value: link(`tel:${c.mobile}`, String(c.mobile)), icon: Smartphone } : null,
     website: str(c.website) ? { value: link(String(c.website).startsWith('http') ? String(c.website) : `https://${c.website}`, String(c.website)), icon: Globe } : null,
