@@ -132,6 +132,8 @@ export async function startEnv(): Promise<Env> {
     ANTHROPIC_API_KEY: 'sk-ant-e2e-fake', ANTHROPIC_BASE_URL: ai.url, ANTHROPIC_AUTH_TOKEN: '',
     SMTP_HOST: '', ALERT_EMAIL: OPS_EMAIL, ALERT_WEBHOOK_URL: '', PLATFORM_ADMINS: '', BACKUP_DIR: backupDir, UPLOAD_DIR: uploadDir,
     VAPID_PUBLIC_KEY: '', VAPID_PRIVATE_KEY: '', STRIPE_SECRET_KEY: '', BILLING_ENFORCE: 'false', APP_URL: 'http://localhost:3999',
+    // never a real Google call from the tests (the map tests pass a fake fetcher)
+    GOOGLE_MAPS_API_KEY: '', GOOGLE_MAPS_BROWSER_KEY: '', GEOCODE_DAILY_LIMIT: '300',
   };
   // This process imports src/ modules too (alerts, risk): same settings
   Object.assign(process.env, env);

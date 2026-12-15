@@ -34,6 +34,14 @@ export const env = {
   // Calendar sync (OAuth apps registered by the installation's administrator; redirect = APP_URL/api/calendar/oauth/<provider>/callback)
   google: { clientId: process.env.GOOGLE_CLIENT_ID ?? '', clientSecret: process.env.GOOGLE_CLIENT_SECRET ?? '' },
   microsoft: { clientId: process.env.MS_CLIENT_ID ?? '', clientSecret: process.env.MS_CLIENT_SECRET ?? '', tenant: process.env.MS_TENANT ?? 'common' },
+  // Google Maps (Customers → Map). serverKey: Geocoding API (server only); browserKey: Maps JavaScript API,
+  // restricted to the app's domain (it is sent to the browser). dailyLimit = geocoding calls per day (cost cap).
+  maps: {
+    serverKey: process.env.GOOGLE_MAPS_API_KEY ?? '',
+    browserKey: process.env.GOOGLE_MAPS_BROWSER_KEY ?? '',
+    mapId: process.env.GOOGLE_MAPS_MAP_ID || 'DEMO_MAP_ID',
+    dailyLimit: Number(process.env.GEOCODE_DAILY_LIMIT ?? 300),
+  },
   // Monitoring: new errors are sent once to these (both optional); BACKUP_DIR lets /api/health report the last backup
   alert: { email: process.env.ALERT_EMAIL ?? '', webhook: process.env.ALERT_WEBHOOK_URL ?? '' },
   backupDir: process.env.BACKUP_DIR ?? '',

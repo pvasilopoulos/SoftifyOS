@@ -351,3 +351,96 @@ describe('Customer search', () => {
     assert.deepEqual(await find('Χοντ'), ['ΚΑΦΕ ΧΟΝΤΟΣ', 'ΧΟΝΤΡΙΚΟ ΕΜΠΟΡΙΟ ΑΕ'].sort(), 'Greek, anywhere');
   });
 });
+
+// ====================================================================== Map (Customers → Map)
+describe('Map', () => {
+  type Fake = { calls: string[]; fetcher: (url: string) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }> };
+  /** Google Geocoding stand-in: "Ανύπαρκτη" → ZERO_RESULTS, a street → ROOFTOP, a city only → APPROXIMATE. */
+  const fakeGoogle = (): Fake => {
+    const f: Fake = { calls: [], fetcher: async (url) => {
+      const address = new URL(url).searchParams.get('address')!;
+      f.calls.push(address);
+      const body = address.includes('Ανύπαρκτη') ? { status: 'ZERO_RESULTS', results: [] }
+        : { status: 'OK', results: [{ geometry: { location: { lat: 37.97 + f.calls.length / 1000, lng: 23.72 }, location_type: /\d/.test(address.split(',')[0]) ? 'ROOFTOP' : 'APPROXIMATE' } }] };
+      return { ok: true, status: 200, json: async () => body };
+    } };
+    return f;
+  };
+  const addStore = async (name: string, address: string | null, city: string | null) => (await E.sql`
+    INSERT INTO branches (tenant_id, customer_id, name, address, postal_code, city, region)
+    VALUES (${E.tenantId}, ${E.customerId}, ${name}, ${address}, ${address ? '11111' : null}, ${city}, ${city ? 'Αττικής' : null}) RETURNING id`)[0].id as string;
+
+  test('locating addresses (cache, approximate, not found, daily limit), points, clusters, card, moving a pin', async () => {
+    const { geocodeDue } = await import('../../src/geo.ts');
+    const cfg = await me.ok('GET', '/map/config');
+    assert.equal(cfg.browserKey, null);
+    assert.equal(cfg.geocoding, false);
+    assert.equal(cfg.canEdit, true);
+
+    const a = await addStore('MapTest Α', 'Ερμού 10', 'Αθήνα');
+    const a2 = await addStore('MapTest Α2', 'Ερμού 10', 'Αθήνα');            // same address: one Google call
+    const b = await addStore('MapTest Β', null, 'Πειραιάς');                   // city only → approximate
+    const x = await addStore('MapTest Χ', 'Ανύπαρκτη 1', 'Πουθενά');           // not found
+    const none = await addStore('MapTest Ν', null, null);                      // no address
+    const stats = async () => me.ok('GET', '/map/stats?layer=stores&q=MapTest');
+    let st = await stats();
+    assert.equal(st.total, 5);
+    assert.equal(st.pending, 4);
+    assert.equal(st.no_address, 1);
+    assert.equal(st.bounds, null);
+
+    // Without a key nothing happens; with a daily limit of 1 only one address is looked up
+    const g = fakeGoogle();
+    assert.deepEqual(await geocodeDue(g.fetcher, ''), { cached: 0, called: 0 });
+    const used0 = (await E.sql`SELECT count(*)::int AS n FROM geocode_cache WHERE created_at >= date_trunc('day', now())`)[0].n as number;
+    await geocodeDue(g.fetcher, 'fake-key', used0 + 1);
+    assert.equal(g.calls.length, 1);
+    // Then everything (other rows of the test database may be geocoded too)
+    for (let i = 0; i < 20 && (await stats()).pending > 0; i++) await geocodeDue(g.fetcher, 'fake-key', 10_000);
+    assert.equal(g.calls.filter((c) => c.startsWith('Ερμού 10')).length, 1, 'same address looked up once');
+    const row = async (id: string) => (await E.sql`SELECT lat, lng, geo_status, geo_addr, geo_want FROM branches WHERE id = ${id}`)[0];
+    assert.equal((await row(a)).geo_status, 'ok');
+    assert.equal((await row(a2)).lat, (await row(a)).lat);
+    assert.equal((await row(b)).geo_status, 'approx');
+    assert.equal((await row(x)).geo_status, 'none');
+    assert.equal((await row(x)).lat, null);
+    st = await stats();
+    assert.deepEqual([st.located, st.pending, st.not_found, st.no_address], [3, 0, 1, 1]);
+    assert.ok(st.bounds);
+
+    // Points of the viewport (search + filters apply), the card
+    const box = 'n=38.5&s=37.5&e=24&w=23';
+    const pts = (await me.ok('GET', `/map/points?layer=stores&q=MapTest&${box}`)).points as { id: string; customer_name: string }[];
+    assert.deepEqual(pts.map((p) => p.id).sort(), [a, a2, b].sort());
+    assert.ok(pts.every((p) => p.customer_name));
+    assert.equal((await me.ok('GET', `/map/points?layer=stores&q=MapTest&n=41&s=40&e=23&w=22`)).points.length, 0, 'outside the viewport');
+    assert.equal((await me.ok('GET', `/map/points?layer=stores&q=MapTest&f_b_status=inactive&${box}`)).points.length, 0, 'filters apply');
+    const card = await me.ok('GET', `/map/item/stores/${a}`);
+    assert.equal(card.name, 'MapTest Α');
+    assert.equal(card.customer_id, E.customerId);
+    assert.equal(typeof card.open_offers, 'number');
+
+    // Moving a pin by hand: kept until the address changes
+    await me.ok('PUT', `/map/location/stores/${a}`, { lat: 37.9, lng: 23.7 });
+    await geocodeDue(g.fetcher, 'fake-key', 10_000);
+    assert.equal((await row(a)).geo_status, 'manual');
+    assert.equal((await row(a)).lat, 37.9);
+    assert.equal((await me.call('PUT', `/map/location/stores/${a}`, { lat: 123, lng: 0 })).status, 400);
+    await E.sql`UPDATE branches SET address = 'Ερμού 12' WHERE id = ${a}`;
+    assert.equal((await stats()).pending, 1, 'a new address is located again');
+    await geocodeDue(g.fetcher, 'fake-key', 10_000);
+    assert.equal((await row(a)).geo_status, 'ok');
+
+    // Many points in view → clusters (counts add up)
+    await E.sql`INSERT INTO branches (tenant_id, customer_id, name, city, lat, lng, geo_status)
+                SELECT ${E.tenantId}, ${E.customerId}, 'MapTest Σ' || i, 'Σωρός', 39 + (i % 30) / 1000.0, 22 + (i / 30) / 1000.0, 'manual'
+                FROM generate_series(1, 820) i`;
+    const cl = await me.ok('GET', '/map/points?layer=stores&q=MapTest&n=39.1&s=38.9&e=22.1&w=21.9&gx=4&gy=4');
+    assert.equal(cl.points.length, 0);
+    assert.ok(cl.clusters.length >= 1 && cl.clusters.length <= 16);
+    assert.equal(cl.clusters.reduce((n: number, c: { count: number }) => n + c.count, 0), 820);
+
+    await E.sql`DELETE FROM branches WHERE customer_id = ${E.customerId} AND name LIKE 'MapTest%'`;
+    void none;
+  });
+});

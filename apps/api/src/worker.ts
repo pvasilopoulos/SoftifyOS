@@ -9,6 +9,7 @@ import { publish } from './realtime.js';
 import type { CalendarPushJob, EmailJob, ErpJob, JobMap, NotifyJob, WebhookJob } from './jobs.js';
 import { pullDue, pushActivity } from './calendar.js';
 import { captureError, heartbeat } from './monitor.js';
+import { geocodeDue } from './geo.js';
 import { spawn } from 'node:child_process';
 import { resolve } from 'node:path';
 
@@ -262,7 +263,7 @@ async function maintenance() {
 }
 
 let running = true;
-let lastReminder = 0, lastMaintenance = 0, lastDigest = 0, lastRules = 0, lastCalendar = 0, lastBeat = 0, lastInsights = 0;
+let lastReminder = 0, lastMaintenance = 0, lastDigest = 0, lastRules = 0, lastCalendar = 0, lastBeat = 0, lastInsights = 0, lastGeo = 0;
 process.on('unhandledRejection', (e) => { console.error('unhandledRejection', e); captureError('worker', e, { kind: 'unhandledRejection' }); });
 console.log(`SoftifyOS worker started (push ${pushEnabled ? 'on' : 'off'})`);
 while (running) {
@@ -280,6 +281,8 @@ while (running) {
       await checkErp().catch((e) => captureError('worker', e, { job: 'alert_erp' }));
     }
     if (now - lastCalendar > 60_000) { await pullDue(); await enqueueDuePulls(); lastCalendar = now; }
+    // Map: coordinates for new / changed addresses (Google Geocoding, daily limit)
+    if (now - lastGeo > 30_000) { lastGeo = now; await geocodeDue().catch((e) => captureError('worker', e, { job: 'geocode' })); }
     if (now - lastBeat > 30_000) { await heartbeat('worker', { pid: process.pid }); lastBeat = now; }
     const n = await processBatch();
     if (n < BATCH) await new Promise((r) => setTimeout(r, 500));

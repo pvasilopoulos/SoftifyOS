@@ -6,7 +6,7 @@ import clsx from 'clsx';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { useWindowVirtualizer } from '@tanstack/react-virtual';
 import { useTranslations } from 'next-intl';
-import { ListTree, Loader2, Plus, Search, Store, Users, X, ShieldAlert } from 'lucide-react';
+import { ListTree, Loader2, Map as MapIcon, Plus, Search, Store, Users, X, ShieldAlert } from 'lucide-react';
 import { api, type Customer, type Page } from '@/lib/api';
 import { Link } from '@/i18n/navigation';
 import { EntityTile, PageHeader, Skeleton } from '@/components/ui';
@@ -20,8 +20,9 @@ import { useRouter, usePathname } from '@/i18n/navigation';
 import { useSearchParams } from 'next/navigation';
 import { CustomerRowParts } from '@/components/display-views';
 import { DisplayCustomizeButton } from '@/components/display';
+import { CustomerMap, type MapLayer } from '@/components/customer-map';
 
-type View = 'list' | 'tree' | 'stores';
+type View = 'list' | 'tree' | 'stores' | 'map';
 type Row = Customer & { trade_name: string | null; tags: string[]; address_city: string | null; archived_at: string | null };
 
 function useDebounced<T>(v: T, ms = 250) {
@@ -64,7 +65,10 @@ function CustomersPageInner() {
   const storeFilters = useIndexFilters('stores');
   const [sort, setSort] = usePersisted('cust.sort', 'name');
   const [sSort, setSSort] = usePersisted('store.sort', 'name');
-  const isStores = view === 'stores';
+  // Map: stores or customers, each with the filters of its own list
+  const [mapLayer, setMapLayer] = usePersisted<MapLayer>('cust.mapLayer', 'stores');
+  const isMap = view === 'map';
+  const isStores = view === 'stores' || (isMap && mapLayer === 'stores');
   const filters = isStores ? storeFilters : view === 'tree' ? treeFilters : custFilters;
   const custChips = useFilterChips(custFilters);
   const colorsOf = useRowColors('customers');
@@ -83,12 +87,13 @@ function CustomersPageInner() {
     try { if (id) tabStore.setItem('cust.activeView', id); else tabStore.removeItem('cust.activeView'); } catch {}
   };
   const filtersFor = (v: View) => (v === 'stores' ? storeFilters : v === 'tree' ? treeFilters : custFilters);
-  const current: ViewConfig | null = view ? {
+  // (the map is not kept as a saved view)
+  const current: ViewConfig | null = view && view !== 'map' ? {
     view, filters: filtersFor(view).values, sort: view === 'stores' ? sSort : sort, q: q.trim(), expand,
   } : null;
   const active = views.data?.views.find((x) => x.id === activeId) ?? null;
   const dirty = !!active && !!current && !sameConfig(current, active.config);
-  useTabTitle(active ? `${t('title')} · ${active.name}` : view ? `${t('title')} · ${t(view === 'list' ? 'viewList' : view === 'tree' ? 'viewTree' : 'viewStores')}` : null);
+  useTabTitle(active ? `${t('title')} · ${active.name}` : view ? `${t('title')} · ${t(view === 'list' ? 'viewList' : view === 'tree' ? 'viewTree' : view === 'map' ? 'viewMap' : 'viewStores')}` : null);
   const applyConfig = (c: ViewConfig) => {
     setView(c.view);
     filtersFor(c.view).replace(c.filters ?? {});
@@ -165,11 +170,12 @@ function CustomersPageInner() {
       </>} />
 
       {/* View switcher */}
-      <div className="mb-3 grid grid-cols-3 gap-1 rounded-2xl border border-border bg-surface-2 p-1">
+      <div className="mb-3 grid grid-cols-4 gap-1 rounded-2xl border border-border bg-surface-2 p-1">
         {([
           { value: 'list', icon: Users, label: t('viewList') },
           { value: 'tree', icon: ListTree, label: t('viewTree') },
           { value: 'stores', icon: Store, label: t('viewStores') },
+          { value: 'map', icon: MapIcon, label: t('viewMap') },
         ] as const).map(({ value, icon: Icon, label }) => (
           // Phone: icon above the full name (2 lines), active one filled with the brand colour
           <button key={value} onClick={() => setView(value)} aria-pressed={view === value}
@@ -192,20 +198,21 @@ function CustomersPageInner() {
           {query.isFetching && !query.isFetchingNextPage && <Loader2 size={16} className="animate-spin text-muted" />}
         </div>
         <IndexFilterMenu state={filters} />
-        <SortMenu value={isStores ? sSort : sort} options={sortOptions} onChange={isStores ? setSSort : setSort} />
+        {!isMap && <SortMenu value={isStores ? sSort : sort} options={sortOptions} onChange={isStores ? setSSort : setSort} />}
         {view === 'tree' && <ExpandToggle mode={expand} onChange={setExpand} />}
         {current && (
           <SaveViewButton active={active} dirty={dirty} current={current} exportHref={exportHref}
             onSaved={(id) => setActiveId(id)} onRevert={() => active && applyConfig(active.config)} onManage={() => setManage(true)} />
         )}
-        <DisplayCustomizeButton surface={isStores ? 'disp_store_row' : 'disp_customer_row'}
-          className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-border bg-surface text-muted transition hover:text-text" />
+        {!isMap && <DisplayCustomizeButton surface={isStores ? 'disp_store_row' : 'disp_customer_row'}
+          className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-border bg-surface text-muted transition hover:text-text" />}
       </div>
       {manage && <ManageViewsDialog onClose={() => setManage(false)} onApply={applyView} />}
       <ActiveFilterChips chips={chips} />
-      {view && <ColorLegend index={view === 'list' ? 'customers' : view} filters={filters} />}
+      {view && <ColorLegend index={isMap ? mapLayer : view === 'list' ? 'customers' : view} filters={filters} />}
 
-      {view === 'tree' ? <CustomerTreeView filters={{ sort, q: dq, extra: treeFilters.query }} mode={expand} />
+      {isMap ? <CustomerMap layer={mapLayer} onLayer={setMapLayer} q={dq} filterQuery={filters.query} />
+      : view === 'tree' ? <CustomerTreeView filters={{ sort, q: dq, extra: treeFilters.query }} mode={expand} />
       : isStores ? <StoresView filters={{ q: dq, sort: sSort, extra: storeFilters.query }} />
       : !view || query.isLoading ? (
         <div className="space-y-3">{Array.from({ length: 6 }).map((_, i) => <Skeleton key={i} className="h-[84px]" />)}</div>
